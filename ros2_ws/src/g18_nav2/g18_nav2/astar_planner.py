@@ -67,6 +67,9 @@ class AStarPlanner(Node):
         self.margin = self.declare_parameter('crop_margin', 12.0).value        # m around start/goal
         self.padding = self.declare_parameter('clearance_padding', 0.1).value  # m beyond half-width
         self.goal_snap = self.declare_parameter('goal_snap_radius', 1.0).value
+        # The controller never follows a path perfectly: allow this much heading error
+        # when deciding whether the outline fits through a gap.
+        self.heading_tol = math.radians(self.declare_parameter('heading_tolerance_deg', 8.0).value)
         nav_dir = find_navigation_dir(self.declare_parameter('navigation_path', '').value)
         sys.path.insert(0, nav_dir)
         from astar.a_star import plan_path                     # noqa: E402  (Yi's code)
@@ -76,6 +79,7 @@ class AStarPlanner(Node):
 
         self.costmap = None
         self.half_width = 0.47
+        self.half_length = 0.56
         self.corner_radius = 0.73
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
@@ -103,6 +107,7 @@ class AStarPlanner(Node):
         width = float(np.linalg.norm(pts[1] - pts[0]))
         length = float(np.linalg.norm(pts[2] - pts[1]))
         self.half_width = max(width / 2.0 - 0.05, 0.3)   # minus the costmap's footprint_padding
+        self.half_length = max(length / 2.0 - 0.05, 0.3)
         # Radius swept by the corners when turning (base_link is near the centre).
         self.corner_radius = max(math.hypot(width / 2.0, length / 2.0) - 0.05, self.half_width)
 
@@ -167,7 +172,10 @@ class AStarPlanner(Node):
         cell = res * k
 
         # Cells closer to an obstacle than the body (or pallet) half-width are blocked.
-        clearance = self.half_width + self.padding
+        # A small heading error swings the front corners sideways by about
+        # half_length * sin(error): negligible for the empty robot, but a 1.8 m long
+        # pallet that fits a 1.65 m doorway square-on (SHORT) gets stuck in it.
+        clearance = self.half_width + self.padding + self.half_length * math.sin(self.heading_tol)
         dist = ndimage.distance_transform_edt(~lethal) * cell
         # dist is measured between coarse cell centres, so the real gap can be up to
         # half a cell narrower. Without this margin a 1.95 m doorway (CART) looked
