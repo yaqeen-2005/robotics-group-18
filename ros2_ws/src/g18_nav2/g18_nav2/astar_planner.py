@@ -228,7 +228,10 @@ class AStarPlanner(Node):
         """Greedy line-of-sight smoothing: from each kept cell jump to the farthest
         later cell whose straight segment stays on `roomy` cells (corners clear).
         Where no roomy segment exists (a corridor narrower than the corner radius),
-        fall back to `passable` cells (body clear) so no 0.2 m staircase is left."""
+        drive straight on `passable` cells (body clear) to the farthest cell that is
+        roomy again, so the next turn happens where the corners have room: a long
+        pallet cannot turn inside a narrow aisle. Only if there is no such cell
+        accept any passable one, so no 0.2 m staircase is left."""
         def clear(a, b, ok):
             n = max(abs(b[0] - a[0]), abs(b[1] - a[1]), 1) * 2
             for i in range(n + 1):
@@ -238,17 +241,25 @@ class AStarPlanner(Node):
                     return False
             return True
 
-        def farthest(i, ok):
-            j = len(cells) - 1
-            while j > i + 1 and not clear(cells[i], cells[j], ok):
+        last = len(cells) - 1
+
+        def farthest(i, ok, corner_ok=lambda j: True):
+            j = last
+            while j > i + 1 and not (clear(cells[i], cells[j], ok) and corner_ok(j)):
                 j -= 1
             return j
+
+        def room_to_turn(j):               # the goal needs no turn after it
+            x, y = cells[j]
+            return j == last or roomy[y, x]
 
         out, i = [cells[0]], 0
         while i < len(cells) - 1:
             j = farthest(i, roomy)
-            if j == i + 1:                 # no roomy segment: accept body clearance
-                j = farthest(i, passable)
+            if j == i + 1:                 # no roomy segment: go straight on body clearance
+                j = farthest(i, passable, room_to_turn)
+                if j == i + 1 and not room_to_turn(j):   # no roomy cell ahead at all
+                    j = farthest(i, passable)
             out.append(cells[j])
             i = j
         return out
