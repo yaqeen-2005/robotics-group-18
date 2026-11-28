@@ -7,11 +7,21 @@ from controller import Robot, Keyboard
 from sensor_log import open_sensor_log
 from docking import dock_command
 from lidar import LidarSensor
+from odometry import WheelOdometry
+from sensor_interface import SensorInterface
+try:                      # plots are optional: the robot must still drive without matplotlib
+    import matplotlib.pyplot as plt
+    from lidar_visualiser import LidarVisualiser
+    from odometry_visualiser import OdometryVisualiser
+except ImportError:
+    plt = None
+
 
 robot = Robot()
 step_ms = int(robot.getBasicTimeStep())
 dt = step_ms / 1000.0
 lidar = LidarSensor(robot, step_ms)
+visualiser = LidarVisualiser() if plt else None
 
 keyboard = robot.getKeyboard()
 keyboard.enable(step_ms)
@@ -47,6 +57,17 @@ if os.environ.get("G18_LOCALIZATION_POSE"):
     from webots.localization.live_pose import open_pose_publisher
 
     pose_publisher = open_pose_publisher(RADIUS, TRACK)
+odom_track = 0.911
+odometry = WheelOdometry(RADIUS,odom_track)
+odometry_visualiser = OdometryVisualiser() if plt else None
+
+sensors = SensorInterface(
+    lidar.resolution,
+    lidar.fov,
+    lidar.lidar.getMinRange(),
+    lidar.lidar.getMaxRange()
+)
+
 lift_target = 0.0
 previous = None
 stopped_for = 0.0
@@ -61,7 +82,8 @@ lift_jogging = False
 print('Click the 3D view. Hold W/S: forward/reverse, A/D: turn. Space: stop.')
 print('After stopping, hold U/J: raise/lower; release to hold height. Space stops both.')
 print('Lift travel blocks driving. R: print lift position.')
-print('P: print LiDAR data.')
+print('P: print LiDAR data. M: plot LiDAR scan.')
+print('E: print wheel odometry. Y: plot odometry trajectory. X: print SLAM sensor frame.')
 print('Manual prototype: no attachment, obstacle stop or autonomous controller is active.')
 
 while robot.step(step_ms) != -1:
@@ -74,6 +96,13 @@ while robot.step(step_ms) != -1:
         pose_publisher.update(now, angles)
     if sensor_log is not None:
         sensor_log.record(now, angles)
+    odom_updated = odometry.update(angles[0], angles[1], now)
+
+    sensor_frame = sensors.capture(
+        now, scan, odometry, odom_updated
+    )
+    if odometry_visualiser:
+        odometry_visualiser.update(odometry.get_pose())
     valid = all(math.isfinite(x) for x in angles)
     wheel_speed = float('inf')
     if valid and previous is not None:
@@ -178,6 +207,32 @@ while robot.step(step_ms) != -1:
                 y = scan[i] * math.sin(angle)
 
                 print(f"Index {i}: X: {x:.3f} m, Y: {y:.3f} m")
+    if ord('M') in pressed and visualiser:
+        points = lidar.get_points(scan)
+        visualiser.show_scan(points)
+    if ord('E') in pressed:
+        x, y, theta = odometry.get_pose()
+        v, w = odometry.get_velocity()
+        print("----- Wheel Odometry -----")
+        print(f"Left encoder: {angles[0]:.3f} rad")
+        print(f"Right encoder: {angles[1]:.3f} rad")
+        print(f"X: {x:.3f} m")
+        print(f"Y: {y:.3f} m")
+        print(f"Heading: {math.degrees(theta):.2f} degrees")
+        print(f"Linear velocity: {v:.3f} m/s")
+        print(f"Angular velocity: {w:.3f} rad/s")
+    if ord('Y') in pressed and odometry_visualiser:
+        odometry_visualiser.show_trajectory()
+    if plt and plt.get_fignums():
+        plt.pause(0.001)
+    if ord('X') in pressed and sensor_frame is not None:
+        print("----- SLAM Sensor Frame -----")
+        print(f"Time: {sensor_frame.time_s:.2f} s")
+        print(f"Scan readings: {len(sensor_frame.ranges_m)}")
+        print(f"Detected points: {len(sensor_frame.points_base_m)}")
+        print(f"Pose: {sensor_frame.odom_pose}")
+        print(f"Velocity: {sensor_frame.velocity}")
+        print(f"LiDAR offset: {sensor_frame.lidar_offset_m}")
 
 if mapper is not None:
     mapper.save()
