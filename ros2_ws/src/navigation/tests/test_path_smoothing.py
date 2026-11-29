@@ -1,10 +1,18 @@
 import math
 import unittest
 
-from common.path_smoothing import _clear, sample_waypoints, smooth_path
+from common.path_smoothing import _clear, sample_waypoints, smooth_path, smooth_short_zigzags
 
 
 class PathSmoothingTest(unittest.TestCase):
+    def test_short_zigzags_only_replace_clear_staircases(self):
+        grid = [[0] * 8 for _ in range(6)]
+        path = [(1, 1), (2, 1), (2, 2), (3, 2), (3, 3)]
+        self.assertEqual(smooth_short_zigzags(grid, path), [(1, 1), (3, 3)])
+        grid[2][2] = 100
+        result = smooth_short_zigzags(grid, path)
+        self.assertNotEqual(result, [(1, 1), (3, 3)])
+
     def test_single_turn_uses_a_safe_45_degree_hypotenuse(self):
         grid = [[0] * 4 for _ in range(4)]
         path = [(0, 1), (1, 1), (1, 2)]

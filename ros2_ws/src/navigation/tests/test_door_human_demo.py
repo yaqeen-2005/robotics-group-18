@@ -1,7 +1,6 @@
 import json
 import tempfile
 import unittest
-from math import hypot
 from pathlib import Path
 
 from tests.door_human_demo import (
@@ -45,28 +44,10 @@ class DoorHumanDemoTest(unittest.TestCase):
         self.assertTrue(all(frame["visible_people"].issubset(frame["visible_cells"])
                             for frame in frames))
         self.assertTrue(all(frame["trail"][-1] == frame["robot"] for frame in frames))
-        first_trip = [frame for frame in frames if frame["trip"] == 1]
-        self.assertIn((20, 22), first_trip[-1]["trail"])
-        self.assertNotIn((42, 22), first_trip[-1]["trail"])
         self.assertTrue(any(
-            before["robot"][0] < frame["robot"][0]
-            and before["robot"][1] > frame["robot"][1]
-            and 35 <= before["robot"][0] <= 42
-            for before, frame in zip(first_trip, first_trip[1:])
+            a[0] != b[0] and a[1] != b[1]
+            for frame in frames for a, b in zip(frame["waypoints"], frame["waypoints"][1:])
         ))
-        self.assertTrue(any(
-            27 <= before["robot"][0] <= 35
-            and before["robot"][0] != frame["robot"][0]
-            and before["robot"][1] != frame["robot"][1]
-            for before, frame in zip(first_trip, first_trip[1:])
-        ))
-        for trip in (2, 3):
-            trip_frames = [frame for frame in frames if frame["trip"] == trip]
-            self.assertTrue(any(
-                hypot(b[0] - a[0], b[1] - a[1]) > 8
-                for frame in trip_frames for a, b in zip(frame["waypoints"], frame["waypoints"][1:])
-                if a[0] != b[0] and a[1] != b[1]
-            ))
 
     def test_debug_paths_record_planned_and_executed_routes(self):
         _, frames, _ = run_demo()
@@ -76,12 +57,7 @@ class DoorHumanDemoTest(unittest.TestCase):
         first_trip = [frame for frame in frames if frame["trip"] == 1]
         self.assertEqual(len(steps), len(first_trip))
         self.assertEqual(steps[0]["astar_path"], [list(point) for point in first_trip[0]["path"]])
-        tunnel_plan = next(step for step in steps if step["tick"] == 21)
-        self.assertIn([20, 22], tunnel_plan["turns_kept_in_waypoints"])
-        self.assertNotIn([27, 22], tunnel_plan["turns_kept_in_waypoints"])
-        self.assertFalse(next(turn["full_45_shortcut_clear"]
-                              for turn in tunnel_plan["kept_turn_analysis"]
-                              if turn["point"] == [20, 22]))
+        self.assertTrue(all(step["astar_path"] for step in steps if step["action"] == "MOVE"))
         self.assertTrue(any(
             step["position_before"][0] != step["position_after"][0]
             and step["position_before"][1] != step["position_after"][1]

@@ -46,19 +46,30 @@ class LiveNavigator:
         if inflated[self.goal[1]][self.goal[0]] >= 50:
             raise ValueError("goal is blocked")
 
+        pending_blocked = bool(self.pending) and any(
+            not _clear(inflated, start, end)
+            for start, end in zip([robot] + self.pending, self.pending)
+        )
+        if pending_blocked:
+            self.pending = []
+        plan_start = tuple(round(value) for value in robot) if pending_blocked else robot
+
         if self.pending:
             result = {"action": "MOVE", "path": self.active_path,
                       "waypoints": self.active_waypoints}
             planned = False
         else:
             result = self.manager.plan(
-                inflated, robot, self.goal, attributes,
+                inflated, plan_start, self.goal, attributes,
                 human_blocking=human_active, human_distance=human_distance,
                 waiting_time=self.waiting,
                 human_cells={nearest} if human_active else None,
                 door_cells=relevant_doors or None,
+                map_changed=pending_blocked,
             )
             planned = True
+            if pending_blocked:
+                result["waypoints"] = list(result["path"])
             if result["action"] in ("MOVE", "REROUTE") and result["path"]:
                 previous_route_matches = (
                     robot in self.active_path
@@ -96,7 +107,11 @@ class LiveNavigator:
                 else:
                     result["action"] = "WAIT"
             else:
-                robot = result["path"][1]
+                next_position = result["path"][1]
+                if _clear(inflated, robot, next_position):
+                    robot = next_position
+                else:
+                    result["action"] = "WAIT"
 
         self.robot = robot
         if robot != previous:

@@ -15,7 +15,8 @@ from common.cell_attributes import (
 
 GridPoint = tuple[int, int]
 
-# Default hand-tuned weights. A trained model can provide replacements.
+# One fixed integration profile. A candidate was trained on 300 tasks from
+# factory_busy_v1.zip, but the established demo route keeps these defaults.
 DEFAULT_WEIGHTS = {
     "distance": 1.0,
     "blockage": 4.0,

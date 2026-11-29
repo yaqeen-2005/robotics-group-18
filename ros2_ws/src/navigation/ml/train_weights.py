@@ -20,25 +20,17 @@ from ml.prepare_training_data import DEFAULT_ARCHIVE
 
 DEFAULT_OUTPUT = Path(__file__).parent / "weights"
 DEFAULT_SEED = 18
-DEFAULT_TRIALS = 40
-DEFAULT_TASK_LIMIT = 120
+DEFAULT_TRIALS = 16
+DEFAULT_TASK_LIMIT = 300
 
 OBJECTIVES = {
-    "balanced": {
+    "default": {
         "distance": 1.0,
         "blockage": 4.0,
-        "human": 6.0,
+        "human": 10.0,
         "uncertainty": 3.0,
         "robot_encounter": 4.0,
         "turn": 0.5,
-    },
-    "human_safe": {
-        "distance": 1.0,
-        "blockage": 4.0,
-        "human": 14.0,
-        "uncertainty": 3.0,
-        "robot_encounter": 4.0,
-        "turn": 0.75,
     },
 }
 
@@ -62,6 +54,8 @@ def train(archive_path=DEFAULT_ARCHIVE, output=DEFAULT_OUTPUT, trials=DEFAULT_TR
             json.loads(line)
             for line in (root / "tasks.jsonl").read_text().splitlines()[:task_limit]
         ]
+        with (root / "tasks.jsonl").open() as task_file:
+            available_tasks = sum(1 for _ in task_file)
 
         candidates = [DEFAULT_WEIGHTS.copy()]
         for _ in range(trials - 1):
@@ -92,6 +86,8 @@ def train(archive_path=DEFAULT_ARCHIVE, output=DEFAULT_OUTPUT, trials=DEFAULT_TR
                     "seed": seed,
                     "trials": trials,
                     "tasks": len(tasks),
+                    "available_tasks": available_tasks,
+                    "training_maps": 1,
                     "objective": objective,
                     "score": round(score, 4),
                 },

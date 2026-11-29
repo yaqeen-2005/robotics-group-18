@@ -1,5 +1,87 @@
 # Navigation prototype
 
+The live perception demo starts with an entirely unknown occupancy grid. A
+mock range sensor reveals only line-of-sight cells and assigns distance-based
+Gaussian confidence. Mock camera detections are available from 1.5 to 4 m;
+LiDAR still reports nearby occupancy. A temporal CNN reads the last eight
+camera/LiDAR observations and raises the human-risk map attribute. The robot
+replans on the map it has observed so far. The green line shows its travelled
+route. The current scenario crosses two door passages across two walls. Every
+0.5 s, the door layer samples only fresh visible occupancy. The short live run
+does not lift the trained CNN above its door threshold, so a separate
+confirmation rule requires at least six samples, both blocked and free states,
+and supporting wall geometry. A confirmed closed door remains blocked until
+the current range observation sees it open. Walls use one cell of clearance;
+visible moving obstacles use a clearance derived from the Webots robot's
+rectangle half-diagonal, person radius and a 0.10 m margin, including
+when the camera is too close to classify them. If all reachable frontiers are
+exhausted, the explorer visits plausible blocked passages from the reachable
+side for six more samples and then stops if no safe route opens.
+
+```bash
+python -m tests.live_perception_demo
+python -m tests.live_perception_demo --save-gif .runtime/live_perception.gif
+python -m tests.live_perception_demo --webots-layout --save-gif .runtime/webots_layout_navigation.gif
+python -m tests.live_perception_demo --webots-layout --export-path .runtime/webots_layout_path.json --save-gif .runtime/webots_layout_navigation.gif
+python -m tests.live_perception_demo --complex-mission --export-path .runtime/complex_mission_path.json --save-gif .runtime/complex_mission.gif
+python -m tests.live_perception_demo --map tests/maps/demo_map.txt --cell-metres 0.5
+```
+
+`--map` accepts any `MAP v1` file containing `S` and `G`. It creates a fresh
+unknown navigation map and mocks range observations from that file. For moving
+people and doors on a new map, pass a scenario with `people(tick)` and
+`closed(tick)` to `run_live()`; a plain static map file has neither.
+
+The `--webots-layout` scenario rasterises a crop of `webots/controllers/final_warehouse/layout.py`,
+which is also used to build the final Webots world. This geometry exists only
+inside the sensor simulator; `run_live()` gives the planner an initially
+unknown grid and updates it from line-of-sight observations. The mock supplies
+robot position and executes each accepted grid move exactly, as allowed for
+the navigation-only evaluation. It assumes camera detections in the stated
+range and does not run YOLO on Webots camera images. In the animation, actual
+people are gray, camera detections red, near LiDAR-only obstacles dark, open
+confirmed doors amber, closed confirmed doors purple, and the travelled route
+green. Each complete run writes `.runtime/<scenario>_hotspots.json` from
+recorded human events. `common.map_initialization.initialize_unknown_map()`
+is the reusable one-call map initializer. The Webots layout trial reaches its
+goal after 115 updates in the current deterministic scenario; this is a
+navigation target, not a verified pallet pickup/drop-off. The test also checks
+the travelled segments against the Webots layout's continuous fixture
+intersection function with a 0.75 m robot margin, and checks separation from
+the mock workers. It does not validate wheel dynamics or YOLO on rendered
+Webots frames.
+
+`--export-path` writes every executed position, stage, requested target,
+planning mode, and known-cell count. A previous Webots layout trace switched
+between goal travel and frontier exploration while a temporary obstacle
+blocked the goal, creating repeated A-B-A-B moves. The explorer now holds
+position for up to 30 sensor updates (15 s at the demo's 0.5 s interval)
+after a recently reachable goal becomes blocked, then resumes exploration if
+it remains blocked. This fixed timer does not grow with repeated visits or
+depend on distance to the goal. The explorer also keeps the current goal
+route while its next seven cells remain clear, preventing small changes in
+faraway obstacle costs from flipping the next step. Every update still
+computes a new A* candidate, and a blocked nearby route is replanned. The new
+trace has no repeated A-B-A-B sequence.
+
+`--complex-mission` first explores an unknown 82 x 40 warehouse until at least
+90% of the cells have been observed (207 updates in this run), then visits four
+delivery points without resetting the learned map. It has eight door openings
+across three partition walls, including two extra middle doors that the robot
+actually crosses. The mock door schedules change only after many 0.5 s
+updates. It shows observed open and closed door states and finishes after 382
+updates in the deterministic mock run. Green
+is the actual travelled route; numbered stars are the delivery targets.
+
+The training archives under `ml/training_data/` are compressed. Door belief
+uses 6,000 synthetic patches. Human risk uses 6,000 synthetic eight-tick
+windows, split into 4,800 training and 1,200 validation windows. The A* archive
+contains 5,000 tasks from one factory map. The latest default-weight search
+evaluated 16 candidates on 300 of those tasks. Its candidate is saved in
+`ml/weights/default.json`; the established demo keeps the fixed planner
+defaults until a multi-map validation supports replacing them. Synthetic
+validation accuracy does not establish performance on real camera data.
+
 Run the default map with a plot from this directory:
 
 ```bash
@@ -46,7 +128,7 @@ The separate attribute file accepts legacy `ATTRIBUTES v2 <width> <height> 4` an
 
 `TemporalTraversabilityLayer.update(timestamp, observations)` consumes only currently valid sensor observations (`{(x, y): True/False}`), at most once per configured interval (0.5 seconds by default). It never interprets a cached SLAM map as a new observation. `DoorPredictor` loads the trained CNN from `ml/weights/door_belief.pt`; `layer.predict(predictor, cells)` writes its probabilities to the feature map. PyTorch and NumPy are needed for this optional prediction module. Reproduce the 96×96 synthetic scenes (0.1 m per cell), 11×11 patches, compressed data archive and trained model with `python -m ml.door_belief --samples 6000 --epochs 12`; train the irregular-map door routing profile with `python -m ml.train_special_navigation`. The held-out synthetic classification accuracy is 99.9%, which does not establish real-world detection accuracy. The set includes horizontal, vertical, and several slanted multi-cell obstacles with irregular shelf edges.
 
-Show the combined person and door demonstration with `python -m tests.door_human_demo`, or export it with `python -m tests.door_human_demo --save-gif door_human_demo.gif`. All four transport legs use the same `LiveNavigator`: the demo supplies the map, destinations, moving people, and door states; `PathManager` chooses routes with its default weights. Grid steps trigger a fresh planning call, while an active smoothed segment checks every intermediate position against the current inflated map and observed people before planning resumes at its grid rejoin point. The gray dashed line comes from `PathManager.raw_path()` and shows the unsmoothed A* route; the green line contains only positions the simulated robot has actually reached. The blue circle is its sensor range. People move between cells; those outside range are gray, those inside range but behind walls or closed doors are hidden, and only directly observed people are red. The occupancy display is grayed out outside line of sight, including behind walls. The outbound trip waits for a person and reroutes through lower doors. The slanted corridor produces long smoothed shortcuts in both directions, and the final single-corner trip produces a collision-checked 45° hypotenuse. The door counter records four actual gate crossings.
+Show the combined person and door demonstration with `python -m tests.door_human_demo`, or export it with `python -m tests.door_human_demo --save-gif door_human_demo.gif`. All four transport legs use the same `LiveNavigator`: the demo supplies the map, destinations, moving people, and door states; `PathManager` chooses routes with its default weights. Grid steps trigger a fresh planning call, while an active smoothed segment checks every intermediate position against the current inflated map and observed people before planning resumes at its grid rejoin point. The gray dashed line comes from `PathManager.raw_path()` and shows the unsmoothed A* route; the green line contains only positions the simulated robot has actually reached. The blue circle is its sensor range. People move between cells; those outside range are gray, those inside range but behind walls or closed doors are hidden, and only directly observed people are red. The occupancy display is grayed out outside line of sight, including behind walls. The outbound trip waits for a person and reroutes through lower doors. Runtime smoothing only replaces short, clear grid staircases with a straight segment. The door counter records four actual gate crossings.
 
 Inspect the first transport leg without opening the animation window:
 
@@ -78,7 +160,7 @@ The inflation component is separate from A*. Do not apply it again when the inpu
 
 For a fresh, uninflated occupancy grid, include currently observed person cells in the same pass as walls: `inflate_map(grid, inflation_cells=1, dynamic_obstacles=person_cells, protected_points={robot_position})`. A radius of one cell is the default example safety margin; choose the actual radius from map resolution and robot clearance. Pass the resulting grid to `PathManager.plan()` along with `human_cells=person_cells`. Do not inflate an already inflated static map again. The output is temporary for that sensor update; the stored static map is unchanged.
 
-A* keeps the arrival direction internally and adds the configurable `turn` weight when a route changes direction. `FrontierExplorer.next_move()` also returns `heading_rad` and, when the current yaw is supplied to `update_position`, `turn_rad`. `common.path_smoothing.smooth_path(grid, path)` scans for a left-to-right or right-to-left turn reversal. From that point it tests 30°/60° rays for an exact intersection with a later route segment and checks the whole shortcut against the occupancy grid. It also tests each remaining right-angle corner for a 45° hypotenuse with equal legs along the available straight runs. Unsafe shortcuts fall back to the original grid route. `PathManager.plan()` returns both the original grid `path` for replanning and collision-checked `waypoints` for execution; `raw_path()` provides a separate copy of the unsmoothed route, and `WAIT` returns no executable waypoints. `sample_waypoints(waypoints, step)` generates continuous positions for the simulated follower. Run smoothing against an inflated map when robot width matters; wheel dynamics and real controller integration remain separate.
+A* keeps the arrival direction internally and adds the configurable `turn` weight when a route changes direction. `PathManager.plan()` now uses `smooth_short_zigzags(grid, path)`: at most eight consecutive monotone grid steps with no more than 0.75 cell deviation can become a straight segment, and the entire segment must be clear on the current inflated grid. The older `smooth_path` function remains for compatibility but is not used for runtime waypoints. `LiveNavigator` checks every pending segment on each new map, discards the shortcut and replans on a newly inflated obstacle, and checks the next step before moving. `raw_path()` exposes the unsmoothed route, and `WAIT` returns no executable waypoints. Wheel dynamics and real controller integration remain separate.
 
 `common.path_manager.PathManager` calls A* on every update but retains the active route unless a non-human map change is explicitly reported. A human obstruction is handled separately by a configurable linear score using human distance, waiting time, and reroute count. It returns `WAIT` below the threshold, or tries a route that avoids the remaining old path above the threshold.
 
