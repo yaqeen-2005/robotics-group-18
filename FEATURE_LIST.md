@@ -23,6 +23,23 @@ This file records the features implemented by each group member. It can be used 
 - Added recessed exterior walls, three marked entrance widths for cargo clearance trials, pallet stacks in the north stores, and wall-side workstations with chairs.
 
 ## Yaqeen Bharoochi:
+- Implemented the robot's LiDAR sensor interface to acquire 360 distance readings across a 180-degree field of view. Added functionality to convert polar distance readings into Cartesian coordinates and filter invalid readings for use in mapping and localisation.
+- Added Matplotlib visualisation of LiDAR readings, allowing the team to inspect detected obstacles and verify sensor orientation and distance measurements.
+- Implemented differential-drive wheel odometry using the robot's left and right wheel encoders to estimate its position, heading, linear velocity and angular velocity without accessing ground-truth information.
+- Calibrated the wheel odometry parameters through controlled movement and rotation trials to improve the accuracy of estimated position and heading.
+- Added odometry trajectory visualisation showing the robot's starting position, estimated current position, heading and travelled path.
+- Developed a unified sensor interface that combines timestamped LiDAR readings, Cartesian coordinates, odometry estimates and velocity measurements into a consistent sensor frame for integration with the team's SLAM and localisation components.
+- Extended the existing keyboard controller with additional controls for inspecting LiDAR readings, wheel odometry, sensor frames, trajectory visualisations and cargo motion diagnostics during simulation.
+- Implemented a cargo-aware motion controller with separate movement profiles for empty, standard, wide and fragile loads. Each profile defines maximum linear speed, acceleration, deceleration, turning speed and angular acceleration.
+- Added gradual acceleration and deceleration to reduce sudden changes in movement, with stricter motion limits for larger or more sensitive cargo.
+- Integrated cargo-dependent motion restrictions into the existing Webots robot controller while preserving the original driving and lifting functionality.
+- Added manual cargo profile selection for testing different movement restrictions independently of the warehouse dispatch system.
+- Implemented motion interlocks that prevent cargo profiles from changing while the robot is moving, block driving during lift operation and allow immediate stopping when required.
+- Developed automatic cargo profile switching that uses warehouse dispatch messages to identify the current load and apply the appropriate motion restrictions during pickup, transportation and delivery.
+- Extended automatic cargo handling to support all five warehouse pallet types, using conservative movement profiles for long and heavy pallets.
+- Added safeguards that prevent movement when cargo information is missing, invalid, outdated or ambiguous, and restore the empty motion profile after delivery confirmation.
+- Developed tests covering wheel odometry, sensor data processing, motion restrictions, cargo profile switching, movement interlocks and warehouse message handling.
+- Produced technical documentation explaining the sensor interface, cargo motion controller, keyboard controls and integration requirements for other team members.
 
 ## Yi Gu:
 
