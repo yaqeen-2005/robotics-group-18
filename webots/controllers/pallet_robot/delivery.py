@@ -55,6 +55,7 @@ class Delivery:
         self.aligned = False
         self.progress_pose = None
         self.progress_time = 0.
+        self.progress_replanned = False
 
     def geometry(self, job):
         if self.mode == 'fixed':
@@ -124,10 +125,12 @@ class Delivery:
             return Request(stop=True), True
         if self.progress_pose is None or math.dist(xy,self.progress_pose)>.25:
             self.progress_pose,self.progress_time=xy,now
+            self.progress_replanned = False
         elif now-self.progress_time>24.:
-            if self.last_frontier is not None and self.last_frontier not in self.visited:
+            if not self.progress_replanned and self.last_frontier is not None and self.last_frontier not in self.visited:
                 self.visited.append(self.last_frontier)
                 self.invalidate()
+                self.progress_replanned = True
             if now-self.progress_time>50.:
                 return self.fail('No travel progress after replanning',now),False
         while self.path and math.dist(xy,self.path[0]) < .15:

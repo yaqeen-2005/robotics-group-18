@@ -12,6 +12,16 @@ from mission_map import SurveyGrid
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_frontier_estimate_accounts_for_wall_and_keeps_unknown_out_of_route(self):
+        # Two surveyed rooms separated by a wall. Only the far end is unsurveyed.
+        evidence = {(x,y): 1 if x==20 else -1 for x in range(40) for y in range(24)}
+        survey = SurveyGrid(SimpleNamespace(evidence=evidence,resolution=.2),[])
+        start,goal = (3.1,1.1),(5.1,1.1)
+        remaining = survey.frontier_distances(survey.cell(goal),.18)
+        x,y = survey.cell(start)
+        self.assertGreater(remaining[y,x],2.)
+        self.assertEqual(survey.route(start,goal,.18),([],False))
+
     def test_parking_waits_for_measured_stop_before_next_dispatch(self):
         policy = Delivery()
         policy.phase = 'Return to parking'

@@ -4,6 +4,8 @@ import math
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
 
 from astar.a_star import plan_path
 from common.clearance import segment_clear, shortcut
@@ -127,6 +129,29 @@ class SurveyGrid:
     def inside(self, cell):
         return 0 <= cell[0] < self.raw.shape[1] and 0 <= cell[1] < self.raw.shape[0]
 
+    def frontier_distances(self, dest, radius):
+        """Estimate remaining travel around observed walls to rank exploration goals."""
+        if not self.inside(dest):
+            return None
+        distance = ndimage.distance_transform_edt(self.raw != 100)*self.res
+        free = distance >= radius+self.res/math.sqrt(2)
+        for spill in self.spills:
+            yy,xx = np.ogrid[:free.shape[0],:free.shape[1]]
+            x,y = spill['center']
+            w,h = spill['size']
+            dx = np.maximum(0.,abs((xx+self.origin[0]+.5)*self.res-x)-w/2)
+            dy = np.maximum(0.,abs((yy+self.origin[1]+.5)*self.res-y)-h/2)
+            free &= np.hypot(dx,dy)>=radius+self.res/math.sqrt(2)
+        if not free[dest[1],dest[0]]:
+            return None
+        indices = np.arange(free.size,dtype=np.int32).reshape(free.shape)
+        horizontal = indices[:,:-1][free[:,:-1] & free[:,1:]]
+        vertical = indices[:-1][free[:-1] & free[1:]]
+        a = np.concatenate((horizontal,vertical))
+        b = np.concatenate((horizontal+1,vertical+free.shape[1]))
+        graph = coo_matrix((np.ones(len(a)),(a,b)),shape=(free.size,free.size)).tocsr()
+        return dijkstra(graph,directed=False,indices=indices[dest[1],dest[0]],unweighted=True).reshape(free.shape)*self.res
+
     def route(self, start, goal, radius, *, explore=False, visited=()):
         free = self.mask(radius)
         source, dest = self.cell(start), self.cell(goal)
@@ -162,11 +187,15 @@ class SurveyGrid:
             ys, xs = nearest[:, fy, fx]
             keep = np.hypot(xs-fx, ys-fy)*self.res < radius + 1.1
             candidates = set(zip(xs[keep].tolist(), ys[keep].tolist()))
+            remaining = self.frontier_distances(dest,radius)
+            if remaining is not None and not any(np.isfinite(remaining[y,x]) for x,y in candidates):
+                remaining = None
             def score(cell):
                 xy = self.xy(cell)
                 if math.dist(start, xy) < .85 or any(math.dist(xy, v) < 1.65 for v in visited):
                     return math.inf
-                return math.dist(xy, goal) + .25*math.dist(start, xy)
+                distance = remaining[cell[1],cell[0]] if remaining is not None else math.dist(xy,goal)
+                return distance + .25*math.dist(start, xy)
             if not candidates:
                 return [], False
             dest = min(sorted(candidates), key=score)

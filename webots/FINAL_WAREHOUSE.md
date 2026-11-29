@@ -116,6 +116,8 @@ The timing, spill limits, sites, work areas and dock positions are editable in t
 | Check | Evidence and scope |
 | --- | --- |
 | Ordinary autonomous delivery | Seed 18000, P03 to D01 and back to parking. Native Webots took 192.896 s with zero observed collisions. ROS/Nav2 completed the same delivery and return in 207.36 s. |
+| ROS assisted spill recovery | Seed 18000, vision enabled. The robot recovered its loaded pallet, delivered at D01 and stopped in its parking bay at 244.992 s. The observer recorded zero robot and pallet collisions. Position RMSE was 0.119 m across 225 samples. |
+| Fixed conservative comparison | The robot picked up the standard pallet on seed 18000. Its fixed travel envelope continued to block movement after replanning, so the robot stopped at 146.24 s. The observer recorded zero collisions and a failed delivery. |
 | Geometry-only comparison | Using the conservative motion profile with clearance matched to the pallet, the native trial delivered and parked in 329.60 s with zero observed collisions. |
 | Autonomous spill recovery | Seed 18000, P03 to D01, 10 kg standard pallet. Pickup at 59.968 s, loaded spill rescue at 105.664 s, receipt at 181.632 s and return to the parking bay at 226.56 s. Position RMSE was 0.096 m over 207 time-aligned samples. |
 | Loaded route availability | A 0.4 m grid with the largest centred cargo clearance (1.132 m radius), plus a cell-corner margin, connects parking to every pickup and dock approach with **all five shutters closed and all ten possible spill rectangles blocked at once**. Final docking is a separate, straight physical manoeuvre between the rails. |

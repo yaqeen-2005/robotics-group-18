@@ -212,7 +212,8 @@ class MissionRuntime:
             self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None)
         reports = tuple(site['id'] for site in p['reported_spills'])
         if reports != self.last_spills:
-            self.mission.invalidate()
+            # Recheck the next segment on the updated grid. A report on the
+            # opposite side of the hall must not discard a usable frontier.
             self.next_grid = 0.
             self.last_spills = reports
         if active and self.mapper.frames and now>=self.next_grid:
