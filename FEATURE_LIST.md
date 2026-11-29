@@ -26,57 +26,37 @@ This file records the features implemented by each group member. It can be used 
 
 ## Yi Gu:
 
-- Implemented a basic A* path planner for finding the shortest available route on a known two-dimensional grid map.
-- Added obstacle detection during path planning so that blocked and unknown cells are excluded from the generated path.
-- Defined a simple planner interface that accepts a grid map, a known start position, and a goal position, and returns an ordered list of path coordinates.
-- Added a versioned `MAP v1` text format and a map reader that validates the map dimensions, symbols, start point, and goal point.
-- Added an independent `ATTRIBUTES v1` component that stores map confidence, historical blockage probability, and human encounter probability for every cell.
-- Added validation and an update interface for the three per-cell attributes. These values are not yet used by the A* algorithm.
-- Added Matplotlib visualisation for the map, start point, goal point, obstacles, and calculated route.
-- Added command-line execution with optional visual output, together with a shell wrapper for Linux.
-- Added unit tests and example map data for checking successful pathfinding, unreachable goals, and matching confidence-grid dimensions.
-- Added a SQLite event store for recording robot, task, run, map, position, and event-specific data.
-- Added five initial navigation event types and straight-line visited-path segments for later visit, congestion, human-presence, rerouting, and bottleneck analysis.
-- Added a lightweight YOLO26n camera component that returns person bounding boxes and confidence scores while keeping Webots and navigation integration separate.
-- Added basic frontier exploration that falls back from an unreachable A* goal to the nearest reachable unknown or low-confidence map boundary.
-- Added risk-aware A* costs for historical blockage, human presence, map uncertainty, and encounters with other robots, with replaceable weights for future ML tuning.
-- Added reproducible factory-map templates with synthetic human and robot trajectories for future path-weight experiments.
+### 1. Person detection with YOLO
 
-### Usage
+- Added a camera component that loads a pretrained YOLO26n model and returns bounding boxes and confidence scores for the COCO `person` class. It exposes a bearing and timestamp so a matching LiDAR range can be associated with a camera detection.
+- Built a navigation mock in which camera person detections are supplied only for visible people at 1.5–4 m. Closer LiDAR detections remain unlabeled obstacles and receive a conservative clearance radius; the planner does not assume that LiDAR alone identifies a person.
+- Trained a temporal CNN on 6,000 synthetic eight-step camera/LiDAR windows to estimate human-related risk from recent observations. Detection events can update per-cell human risk and the human encounter report.
 
-From `ros2_ws/src/navigation`, show the default map and calculated path:
+### 2. Path planning, exploration, and event records
 
-```bash
-python -m astar.run
-```
+- Implemented four-connected A* planning over occupancy grids, excluding unknown and blocked cells. The runtime uses one fixed set of distance, obstacle, uncertainty, human, robot, turn, door, and repeat-visit weights. A* itself is an algorithm, not a pretrained model.
+- Generated a reproducible archive of 5,000 synthetic start/goal tasks on one factory map using AI-assisted data-generation code. An offline search evaluated 16 candidate weight sets on 300 tasks and saved a candidate profile. That candidate is **not enabled** in the runtime because it did not preserve the existing demo behaviour; the fixed default weights remain in use. One map and 300 evaluated tasks do not establish generalisation.
+- Added unknown-map initialisation, confidence updates from visible range observations, frontier exploration, conservative obstacle inflation, short-staircase path smoothing, route checks after new obstacles, and safe waiting or replanning when a previously reachable route is blocked.
+- Added a SQLite event store for detections, visited segments, blocked paths, reroutes, backtracks, and robot encounters. Events update map attributes once per consumer. A separate export extracts cells with repeated human encounters and elevated human probability.
 
-Print the path without opening the visualisation:
+### 3. Door detection and safe passage
 
-```bash
-python -m astar.run --no-visual
-```
+- Trained a door-belief CNN using 6,000 synthetic spatial and temporal samples. Its probability is stored in the map attributes and can contribute to route costs.
+- Added 0.5 s sampling of fresh visible occupancy. In the short live demo the CNN alone stays below its confirmation threshold, so a separate rule confirms a door only after at least six samples, both blocked and free observations, and supporting wall-opening geometry. A confirmed closed door remains blocked; an observed open passage may be used when clearance is sufficient.
+- Added a fallback that inspects plausible blocked passages from a reachable side and stops safely if no route becomes available. A door that has never been observed opening may remain indistinguishable from a wall.
 
-Use a custom map:
+### Demonstration and verification
+
+- Added a mock sensor/pose/motor navigation demo based on a rasterised crop of the Webots final-warehouse layout. The planner begins with an unknown map; scene geometry is used only by the sensor mock, not supplied as a navigation map.
+- Added a larger 82 x 40 mock warehouse mission: explore until at least 90% of cells are observed, then complete four delivery targets without resetting the map. The recorded route crosses openings in three partition walls, including two additional middle doors, while avoiding observed people and closed doors.
+- The navigation test suite has 56 passing tests. These tests check mock routes and geometry; the Webots robot controller is not yet driving itself from this planner, and YOLO has not been validated on rendered frames in this integrated demo.
+
+### Reproduce the navigation demonstrations
+
+Run from `ros2_ws/src/navigation`:
 
 ```bash
-python -m astar.run my_map.txt
+python -m unittest discover -s tests -p 'test_*.py'
+python -m tests.live_perception_demo --webots-layout --export-path .runtime/webots_layout_path.json --save-gif .runtime/webots_layout_navigation.gif
+python -m tests.live_perception_demo --complex-mission --export-path .runtime/complex_mission_path.json --save-gif .runtime/complex_mission.gif
 ```
-
-Run the automated tests:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Display a map without running A*:
-
-```bash
-python tests/show_map.py tests/maps/demo_map.txt tests/maps/demo_attributes.txt
-```
-
-### Current limitations
-
-- The planner currently requires an existing map and does not create a map while exploring an unknown environment.
-- Movement is currently limited to four directions: up, down, left, and right.
-- Per-cell attributes are validated, loaded, and visualised, but they do not currently affect route selection.
-- ROS 2 message conversion and integration with the robot, localisation, and Nav2 have not yet been implemented.
