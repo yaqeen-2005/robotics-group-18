@@ -49,7 +49,9 @@ The robot controller has no privileged world-pose access or saved occupancy map.
 
 Thomas owns physical robot/lift/load geometry. Xu owns warehouse/exploration/tasks;
 Sirui owns integration and cargo-aware planning. Yi's navigation and camera
-components are present but are not yet wired into autonomous Webots driving.
+components are present but are not yet wired into autonomous Webots driving. Yaqeen owns LiDAR sensing,
+wheel odometry, the unified sensor interface for SLAM, and cargo-aware motion
+control, including automatic cargo profile switching.
 
 The project objective remains mapping an initially unknown warehouse, completing
 pallet deliveries and adapting clearance/motion to cargo. Team planning should
