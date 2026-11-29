@@ -1,4 +1,4 @@
-"""Manual bring-up only. No ROS, autonomous navigation, or ground-truth access."""
+"""Pallet robot drive, sensing, docking and final warehouse mission entry point."""
 import math
 import os
 from pathlib import Path
@@ -80,6 +80,18 @@ if os.environ.get("G18_LOCALIZATION_POSE"):
     pose_publisher.estimator.odometry = SharedOdometry()
 odometry_visualiser = OdometryVisualiser() if plt else None
 motion = MotionController("empty")
+mission_runtime = None
+if robot.getCustomData() == 'meridian':
+    import site
+    root = Path(__file__).resolve().parents[2]
+    repo = Path(os.getenv('G18_REPO', root.parent))
+    # Webots on Windows starts the system Python even with a project venv.
+    packages = repo/'.venv/Lib/site-packages'
+    if os.name == 'nt' and packages.is_dir():
+        site.addsitedir(str(packages))
+    sys.path.extend(map(str,(root, repo/'ros2_ws/src/navigation', repo/'ros2_ws/src/camera')))
+    from mission_runtime import MissionRuntime
+    mission_runtime = MissionRuntime(robot,step_ms,lidar.lidar,motion,root)
 
 profile_keys = {
     ord("Z"): "empty",
@@ -149,7 +161,7 @@ while robot.step(step_ms) != -1:
         if dock_target:
             command = (0.,0.)
         dock_target = None
-    if stopped_for >= .4 and not keys & manual_keys:
+    if stopped_for >= .4 and not keys & manual_keys and not (mission_runtime and mission_runtime.active):
         for key, station in [('K','P03'),('L','D01')]:
             if ord(key) in pressed:
                 dock_target = station
@@ -205,7 +217,7 @@ while robot.step(step_ms) != -1:
         command = (0.0, 0.0)
         last_drive_time = -1.0
 
-    for key, profile in profile_keys.items():
+    for key, profile in ({} if mission_runtime else profile_keys).items():
         if key in pressed:
             if (
                 stopped_for >= 0.4
@@ -219,7 +231,16 @@ while robot.step(step_ms) != -1:
             else:
                 print("Stop the robot before changing cargo profile.")
 
-    if ord(' ') in keys or moving_lift or not valid:
+    if mission_runtime:
+        v,yaw,auto_height = mission_runtime.step(now,sensor_frame,position,stopped_for >= .4,
+            moving_lift,command,bool(keys & manual_keys))
+        if auto_height is not None and stopped_for >= .4:
+            lift_target = auto_height
+            lift.setPosition(lift_target)
+        if ord(' ') in keys and math.isfinite(position):
+            lift_target = max(0.,min(.6,position))
+            lift.setPosition(lift_target)
+    elif ord(' ') in keys or moving_lift or not valid:
         v, yaw = motion.stop()
         command = (0.0, 0.0)
         last_drive_time = -1.0

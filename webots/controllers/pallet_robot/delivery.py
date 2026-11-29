@@ -1,0 +1,257 @@
+"""Warehouse order selection and delivery state machine. All positions are sensor estimates."""
+import math
+from dataclasses import dataclass
+
+from cargo_profiles import CARGO_PROFILES
+from cargo_motion_gate import LOAD_TO_MOTION
+from common.clearance import FIXED_DECK, clearance_radius
+from docking import dock_command, station_offset
+
+
+def approach(job, pickup):
+    x,y = job['pickup' if pickup else 'dropoff']
+    return x + 3.1 * (1 if pickup else job['entry']), y
+
+
+def select_order(orders, estimate):
+    ready = [j for j in orders if j['status']=='ready']
+    # Three other completed deliveries is literally "more than two".
+    overdue = [j for j in ready if j['deliveries_waited'] > 2]
+    if overdue:
+        return min(overdue, key=lambda j:(-j['deliveries_waited'], j['id']))
+    return min(ready, key=lambda j:(estimate(j),j['id']), default=None)
+
+
+@dataclass
+class Request:
+    v: float = 0.
+    w: float = 0.
+    lift: float | None = None
+    stop: bool = False
+
+
+def turn(error, limit=.47):
+    return max(-limit,min(limit,1.55*math.remainder(error,math.tau)))
+
+
+class Delivery:
+    def __init__(self, mode='full'):
+        if mode not in ('fixed','geometry','full'):
+            raise ValueError('G18_COMPARISON must be fixed, geometry or full')
+        self.mode = mode
+        self.phase = 'Manual'
+        self.job = None
+        self.detail = ''
+        self.path = []
+        self.visited = []
+        self.goal = None
+        self.since = self.retry_at = 0.
+        self.waiting_since = None
+        self.egress_ok = False
+        self.frontier = False
+        self.last_frontier = None
+        self.selection = {}
+        self.completed = []
+        self.aligned = False
+        self.progress_pose = None
+        self.progress_time = 0.
+
+    def geometry(self, job):
+        if self.mode == 'fixed':
+            return clearance_radius(FIXED_DECK)
+        return clearance_radius(job['deck_size_m'] if job else None)
+
+    def speed_profile(self, job):
+        if self.mode != 'full':
+            return 'fragile'
+        return LOAD_TO_MOTION[job['profile']] if job else 'empty'
+
+    def invalidate(self):
+        self.path.clear()
+        self.retry_at = 0.
+        self.waiting_since = None
+        self.egress_ok = False
+
+    def phase_to(self, phase, now):
+        self.phase, self.since, self.detail = phase, now, ''
+        self.invalidate()
+        self.goal = self.last_frontier = None
+        self.visited.clear()
+        self.progress_pose = None
+        self.aligned = False
+        return Request(stop=True)
+
+    def fail(self, text, now):
+        response = self.phase_to('Stopped',now)
+        self.detail = text
+        return response
+
+    def resume(self, packet, pose, now):
+        orders = packet['output_pallets']
+        self.job = next((j for j in orders if j['id']==packet['carried_order']),None)
+        if self.job:
+            phase = 'Leave pickup' if math.dist(pose[:2],self.job['pickup']) < 2.7 else 'Travel to delivery'
+        elif packet['seated_order']:
+            self.job = next((j for j in orders if j['id']==packet['seated_order']),None)
+            phase = 'Leave delivery'
+        elif any(j['status']=='in_transit' for j in orders):
+            return self.fail('Check unsupported pallet before resuming',now)
+        else:
+            phase = 'Dispatch'
+        return self.phase_to(phase,now)
+
+    def eta(self, job, pose, survey):
+        total = 0.
+        pickup, drop = approach(job,True), approach(job,False)
+        for start,goal,cargo in ((pose[:2],pickup,None),(pickup,drop,job)):
+            speed = CARGO_PROFILES[self.speed_profile(cargo)].max_speed
+            route,known = survey.route(start,goal,self.geometry(cargo),explore=True)
+            points = [start,*route]
+            length = sum(math.dist(a,b) for a,b in zip(points,points[1:]))
+            # Unknown travel has an explicit optimistic distance plus exploration overhead.
+            total += (length + (0. if known else 1.5*math.dist(points[-1],goal))) / speed
+            total += (len(route)-1 if route else 0)*.7
+            total += 6.2 / min(speed,.28)
+        return total
+
+    def navigate(self, now, pose, goal, radius, survey):
+        xy = pose[:2]
+        if self.goal != goal:
+            self.invalidate()
+            self.goal = goal
+            self.progress_pose = None
+        if math.dist(xy,goal)<.15:
+            return Request(stop=True), True
+        if self.progress_pose is None or math.dist(xy,self.progress_pose)>.25:
+            self.progress_pose,self.progress_time=xy,now
+        elif now-self.progress_time>24.:
+            if self.last_frontier is not None and self.last_frontier not in self.visited:
+                self.visited.append(self.last_frontier)
+                self.invalidate()
+            if now-self.progress_time>50.:
+                return self.fail('No travel progress after replanning',now),False
+        while self.path and math.dist(xy,self.path[0]) < .15:
+            if len(self.path)>1 and not survey.clear(xy,self.path[1],radius):
+                break
+            self.path.pop(0)
+        if self.path and not survey.clear(xy,self.path[0],radius):
+            self.path.clear()
+            self.waiting_since = now
+            self.retry_at = now + 1.8
+        if not self.path:
+            if now < self.retry_at:
+                self.detail = 'Waiting for clearance'
+                return Request(stop=True), False
+            if self.last_frontier and math.dist(xy,self.last_frontier)<.65:
+                self.visited.append(self.last_frontier)
+            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited)
+            self.frontier = not direct
+            self.last_frontier = self.path[-1] if self.path and self.frontier else None
+            if not self.path:
+                if self.waiting_since is None:
+                    self.waiting_since = now
+                # Survey the blind strip beside the axle. Range checks govern even in-place rotation.
+                if now-self.waiting_since < 18.:
+                    self.detail = 'Surveying clearance'
+                    return Request(w=.38),False
+                self.retry_at = now + 2.
+                self.detail = 'No reachable route; stopped'
+                if now-self.waiting_since > 45.:
+                    return self.fail('No reachable route or frontier',now),False
+                return Request(stop=True),False
+        self.waiting_since = None
+        target = self.path[0]
+        dx,dy = target[0]-xy[0],target[1]-xy[1]
+        error = math.remainder(math.atan2(dy,dx)-pose[2],math.tau)
+        self.detail = 'Exploring frontier' if self.frontier else 'Following route'
+        v = min(.60,1.1*math.hypot(dx,dy)) if abs(error)<.22 else 0.
+        return Request(v=v,w=turn(error)),False
+
+    def step(self, now, pose, packet, survey, camera, height, still, profile_ready):
+        phase = self.phase
+        if phase=='Stopped':
+            return Request(stop=True)
+        orders = packet['output_pallets']
+        if self.job:
+            updated = next((j for j in orders if j['id']==self.job['id']),None)
+            if updated:
+                self.job = updated
+            elif phase not in ('Leave delivery','Receipt','Return to parking'):
+                return self.fail('Active order disappeared',now)
+        job = self.job
+        if phase == 'Dispatch':
+            if height > .015:
+                return Request(lift=0. if still else None,stop=True)
+            self.selection.clear()
+            def cost(j):
+                self.selection[j['id']] = round(self.eta(j,pose,survey),2)
+                return self.selection[j['id']]
+            self.job = select_order(orders,cost)
+            if self.job:
+                return self.phase_to('Travel to pickup',now)
+            self.detail = 'Awaiting ready parcel'
+            return Request(stop=True)
+        pickup = phase in ('Travel to pickup','Dock at pickup','Lift','Leave pickup')
+        station = job['station' if pickup else 'destination'] if job else None
+        has_load = job is not None and packet['carried_order']==job['id']
+        if phase in ('Leave pickup','Travel to delivery','Dock at delivery') and not has_load:
+            return self.fail('Pallet support lost',now)
+        if phase in ('Travel to pickup','Travel to delivery','Return to parking'):
+            goal = tuple(packet['parking'][:2]) if phase=='Return to parking' else approach(job,pickup)
+            cmd,done = self.navigate(now,pose,goal,self.geometry(job if has_load else None),survey)
+            if done:
+                if phase=='Return to parking':
+                    if not still:
+                        return Request(stop=True)
+                    self.job = None
+                    return self.phase_to('Dispatch',now)
+                return self.phase_to('Dock at pickup' if pickup else 'Dock at delivery',now)
+            return cmd
+        if phase in ('Dock at pickup','Dock at delivery'):
+            if now-self.since > 100.:
+                return self.fail('Station markers could not be aligned',now)
+            v,w,aligned = dock_command(camera,station)
+            if aligned:
+                return self.phase_to('Lift' if pickup else 'Lower',now)
+            return Request(v=v,w=w)
+        if phase in ('Lift','Lower'):
+            if now-self.since > 15.:
+                return self.fail('Physical pickup or seating was not confirmed',now)
+            target = .27 if pickup else 0.
+            if abs(height-target)<.006 and (
+                    has_load if pickup else packet['seated_order']==job['id']):
+                return self.phase_to('Leave pickup' if pickup else 'Leave delivery',now)
+            return Request(lift=target if still else None,stop=True)
+        if phase in ('Leave pickup','Leave delivery'):
+            if pickup and not self.egress_ok:
+                if now < self.retry_at or not profile_ready:
+                    return Request(stop=True)
+                # The straight, sensor-checked exit is the first part of the loaded route.
+                route,_ = survey.route(approach(job,True),approach(job,False),
+                                       self.geometry(job),explore=True)
+                if not route:
+                    self.detail = 'No safe loaded route from pickup'
+                    self.retry_at = now+2.
+                    if now-self.since > 25.:
+                        return self.fail(self.detail,now)
+                    return Request(stop=True)
+                self.egress_ok = True
+            entry = 1 if pickup else job['entry']
+            centre = job['pickup' if pickup else 'dropoff']
+            distance = entry*(pose[0]-centre[0])
+            if distance >= 3.04:
+                return self.phase_to('Travel to delivery' if pickup else 'Receipt',now)
+            if now-self.since > 65.:
+                return self.fail('Dock exit obstructed',now)
+            heading = math.pi if entry==1 else 0.
+            offset = station_offset(camera,station)
+            error = offset[2] if offset else heading-pose[2]
+            return Request(v=-min(.32,max(.07,3.1-distance)),w=turn(error,.19))
+        if phase=='Receipt':
+            if job['status']=='delivered':
+                self.completed.append(job['id'])
+                return self.phase_to('Return to parking',now)
+            if now-self.since>12.:
+                return self.fail('Delivery receipt timed out',now)
+            return Request(stop=True)
+        return self.fail('Unexpected mission state',now)

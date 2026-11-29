@@ -11,6 +11,7 @@ still finds its controllers. webots_ros2_driver connects from WSL over TCP.
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import launch
@@ -18,7 +19,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_share_directory, get_package_prefix
 from webots_ros2_driver.utils import is_wsl
 from webots_ros2_driver.wait_for_controller_connection import WaitForControllerConnection
 from webots_ros2_driver.webots_controller import WebotsController
@@ -26,7 +27,7 @@ from webots_ros2_driver.webots_launcher import Ros2SupervisorLauncher
 
 ROBOT_NAME = 'group18_pallet_robot'
 ROBOT_NODE = 'DEF TRANSPORT_ROBOT PalletRobot {'
-PORT = '1234'
+PORT = os.getenv('G18_WEBOTS_PORT','1234')
 
 
 def find_repo(override):
@@ -41,16 +42,13 @@ def find_repo(override):
     raise RuntimeError('Cannot find the repository; pass repo:=/path/to/robotics-group-18 or set G18_REPO.')
 
 
-def prepare_world(repo, world_name, runtime=''):
+def prepare_world(repo, world_name, runtime='', trial=False):
     source = repo / 'webots'
     # Windows paths are limited to 260 characters; pass a short runtime:= if the
     # facility controller fails to open results/.../ground_truth.csv.
     runtime = Path(runtime) if runtime else repo / '.runtime' / 'ros_bridge'
     runtime.mkdir(parents=True, exist_ok=True)
-    # Refresh everything except previous facility logs.
-    for child in runtime.iterdir():
-        if child.name != 'results':
-            shutil.rmtree(child) if child.is_dir() else child.unlink()
+    runtime = Path(tempfile.mkdtemp(prefix='run-', dir=runtime))
     for child in source.iterdir():
         if child.name in ('results', 'docs'):
             continue
@@ -67,6 +65,11 @@ def prepare_world(repo, world_name, runtime=''):
     if ROBOT_NODE not in text:
         raise RuntimeError(f'{world_name} has no "{ROBOT_NODE}" node to hand over to ROS.')
     text = text.replace(ROBOT_NODE, ROBOT_NODE + ' controller "<extern>"', 1)
+    if trial:
+        observer = runtime/'controllers/autonomy_observer'
+        observer.mkdir()
+        shutil.copy2(source/'tests/autonomy_observer.py',observer)
+        text = text.replace('controller "final_warehouse"','controller "autonomy_observer"')
     # webots_ros2's Ros2Supervisor publishes /clock, which steps ros2_control.
     text += '\nRobot { name "Ros2Supervisor" controller "<extern>" supervisor TRUE }\n'
     world.write_text(text, encoding='utf-8')
@@ -75,8 +78,10 @@ def prepare_world(repo, world_name, runtime=''):
 
 def launch_webots(context):
     repo = find_repo(LaunchConfiguration('repo').perform(context))
+    trial = LaunchConfiguration('trial').perform(context).lower()=='true'
     world = prepare_world(repo, LaunchConfiguration('world').perform(context),
-                          LaunchConfiguration('runtime').perform(context))
+                          LaunchConfiguration('runtime').perform(context),trial)
+    context.environment['G18_MISSION_RESULTS'] = str(world.parents[1]/'results'/'missions')
     mode = LaunchConfiguration('mode').perform(context)
 
     webots_home = os.environ.get('WEBOTS_HOME')
@@ -89,15 +94,25 @@ def launch_webots(context):
         executable = os.path.join(webots_home, 'webots')
         world_arg = str(world)
 
+    options = ['--minimize','--no-rendering'] if trial else []
+    env = {}
+    if is_wsl():
+        env['WSLENV'] = ':'.join(filter(None,[os.getenv('WSLENV',''),'G18_WAREHOUSE_SEED','G18_TRIAL_SECONDS','G18_TRIAL_COUNT','G18_TRIAL_SPILL','G18_COMPARISON']))
     webots = ExecuteProcess(
-        cmd=[executable, '--batch', '--stdout', '--stderr', f'--mode={mode}', f'--port={PORT}', world_arg],
+        cmd=[executable, '--batch', '--stdout', '--stderr', f'--mode={mode}', f'--port={PORT}',*options,world_arg],
+        additional_env=env,
         name='webots', output='screen')
     shutdown_with_webots = RegisterEventHandler(launch.event_handlers.OnProcessExit(
         target_action=webots, on_exit=[launch.actions.EmitEvent(event=launch.events.Shutdown())]))
     return [webots, shutdown_with_webots]
 
 
-def generate_launch_description():
+def bridge_nodes(context):
+    repo = find_repo(LaunchConfiguration('repo').perform(context))
+    mission = LaunchConfiguration('mission').perform(context).lower()=='true'
+    context.environment['G18_REPO'] = str(repo)
+    context.environment['G18_ROS_MISSION'] = '1' if mission else '0'
+    drive_topic = '/warehouse/drive' if mission else '/cmd_vel'
     package_dir = get_package_share_directory('robot_bringup')
     robot_description_path = os.path.join(package_dir, 'resource', 'pallet_robot.urdf')
     ros2_control_params = os.path.join(package_dir, 'config', 'ros2_control.yaml')
@@ -106,19 +121,8 @@ def generate_launch_description():
         package='robot_state_publisher',
         executable='robot_state_publisher',
         output='screen',
-        parameters=[{'robot_description': '<robot name=""><link name=""/></robot>',
+        parameters=[{'robot_description': Path(robot_description_path).read_text(),
                      'use_sim_time': True}],
-    )
-
-    # robot_state_publisher receives the URDF that Webots generates from the PROTO
-    # (base_link on the axle, front_lidar, wheels), so add the ground frame here.
-    # Nav2, AMCL and slam_toolbox default to base_footprint.
-    footprint_publisher = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        output='screen',
-        arguments=['--z', '-0.15', '--frame-id', 'base_link', '--child-frame-id', 'base_footprint'],
-        parameters=[{'use_sim_time': True}],
     )
 
     # Webots publishes the scan left to right (negative increment); slam_toolbox
@@ -133,13 +137,29 @@ def generate_launch_description():
         parameters=[
             {'robot_description': robot_description_path,
              'use_sim_time': True,
-             'set_robot_state_publisher': True},
+             'set_robot_state_publisher': False},
             ros2_control_params,
         ],
-        remappings=[('/diffdrive_controller/cmd_vel', '/cmd_vel'),
+        remappings=[('/diffdrive_controller/cmd_vel', drive_topic),
                     ('/diffdrive_controller/odom', '/odom')],
         respawn=True,
     )
+    clock = Ros2SupervisorLauncher(port=PORT)
+    if is_wsl():
+        # Docker Desktop mounts and DNS tunnelling can both make the SDK
+        # misidentify the Windows host. Select the WSL gateway explicitly.
+        host = os.getenv('G18_WEBOTS_HOST') or subprocess.check_output(
+            ['ip','-4','route','show','default'],text=True).split()[2]
+        sdk = get_package_prefix('webots_ros2_driver')
+        launcher = Path(get_package_share_directory('webots_ros2_driver'))/'scripts/webots-controller'
+        driver = ExecuteProcess(cmd=[str(launcher),'--protocol=tcp',f'--ip-address={host}',f'--port={PORT}',
+            f'--robot-name={ROBOT_NAME}','ros2','--ros-args','-r',f'/diffdrive_controller/cmd_vel:={drive_topic}',
+            '-r','/diffdrive_controller/odom:=/odom','-p',f'robot_description:={robot_description_path}',
+            '-p','use_sim_time:=true','-p','set_robot_state_publisher:=false','--params-file',ros2_control_params],
+            additional_env={'WEBOTS_HOME':sdk},output='screen')
+        clock = Node(package='webots_ros2_driver',executable='ros2_supervisor.py',namespace='Ros2Supervisor',
+            remappings=[('/Ros2Supervisor/clock','/clock')],output='screen',
+            additional_env={'WEBOTS_HOME':sdk,'WEBOTS_CONTROLLER_URL':f'tcp://{host}:{PORT}/Ros2Supervisor'})
 
     spawners = [
         Node(package='controller_manager', executable='spawner', output='screen',
@@ -147,6 +167,17 @@ def generate_launch_description():
         for name in ('joint_state_broadcaster', 'diffdrive_controller')
     ]
 
+    return [
+        OpaqueFunction(function=launch_webots),
+        clock,
+        robot_state_publisher,
+        scan_normalizer,
+        driver,
+        WaitForControllerConnection(target_driver=driver, nodes_to_start=spawners),
+    ]
+
+
+def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('world', default_value='final_warehouse.wbt',
                               description='World file in webots/worlds/'),
@@ -157,11 +188,7 @@ def generate_launch_description():
         DeclareLaunchArgument('runtime', default_value='',
                               description='Folder for the world copy (default <repo>/.runtime/ros_bridge); '
                                           'must be on a Windows drive when Webots runs on Windows'),
-        OpaqueFunction(function=launch_webots),
-        Ros2SupervisorLauncher(port=PORT),
-        robot_state_publisher,
-        footprint_publisher,
-        scan_normalizer,
-        driver,
-        WaitForControllerConnection(target_driver=driver, nodes_to_start=spawners),
+        DeclareLaunchArgument('mission', default_value='false'),
+        DeclareLaunchArgument('trial', default_value='false'),
+        OpaqueFunction(function=bridge_nodes),
     ])

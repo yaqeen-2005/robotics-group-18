@@ -26,7 +26,7 @@ def main():
         args.localization = True
     if not Path(args.webots).is_file(): parser.error('Pass --webots with the executable path.')
     dest=ROOT.parent/'.runtime'/('final-smoke-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S_%fZ'))
-    for folder in ('protos','config','controllers/final_warehouse','textures/final_hall'):
+    for folder in ('protos','config','controllers/final_warehouse','controllers/worker_skin','textures/final_hall'):
         shutil.copytree(ROOT/folder,dest/folder,ignore=shutil.ignore_patterns('__pycache__'))
     if args.localization:
         for module in ('odometry.py', 'live_pose.py', 'mapping.py', 'live_mapping.py') if args.mapping else ('odometry.py', 'live_pose.py'):

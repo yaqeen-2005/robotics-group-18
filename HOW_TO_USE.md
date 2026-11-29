@@ -81,4 +81,4 @@ Work on your own Git branch so we don't overwrite each other's changes.
 - Missing models? Make sure you downloaded the whole repo.
 - Dropped a pallet or messed up the warehouse? Reload the world without saving changes.
 
-For now, these instructions are for manual testing. The automatic navigation, SLAM and sensor processing are still being developed.
+These instructions cover manual testing. For autonomous operation, open the [final warehouse guide](webots/FINAL_WAREHOUSE.md).

@@ -1,8 +1,23 @@
 # Meridian 18 — final warehouse
 
-Open [worlds/final_warehouse.wbt](worlds/final_warehouse.wbt) in Webots R2025a, press **Play** and click the 3D view. The robot starts in its marked **AMR / 01** parking bay beside the west storage wall. No ROS launch, downloads or rebuild are needed. The original component and integration worlds are independent.
+Open [worlds/final_warehouse.wbt](worlds/final_warehouse.wbt) in Webots R2025a, press **Play** and click the 3D view. The robot starts in its marked **AMR / 01** parking bay beside the west storage wall. The native controller runs directly in Webots. The original component and integration worlds are independent.
 
 ![Meridian hall in Webots, with three live orders and illuminated destinations](docs/final_hall_overview.jpg)
+
+## Run an autonomous delivery
+
+On Windows, run these commands from the repository root with the Python interpreter used by Webots. The controller finds the project environment in `.venv`.
+
+```powershell
+python -m venv --system-site-packages .venv
+.\.venv\Scripts\python -m pip install -r ros2_ws/src/camera/requirements.txt scipy
+```
+
+Press **Play**, then click **Start autonomous mode** in the warehouse overlay or press **B** in the 3D view. Driving or lift keys take over manually. The highlighted order and destination show which job the robot is handling.
+
+The robot starts with its parking pose and station coordinates. It builds the occupancy grid from wheel encoders and range scans, explores towards unknown destinations and uses station markers for final alignment. Dispatch estimates travel time for both legs with the relevant cargo limits. A ready order takes priority after three other deliveries. The facility confirms physical pickup and receipt. If the wheels slip and the robot stalls in a spill, the facility reports it and restores the robot and pallet to a checked dry position. The controller restores its own estimate at the checkpoint time and plans around the report.
+
+For a reproducible Webots trial, run `python webots/tools/smoke_autonomy.py --seed 18000 --spill`. The observer checks delivery, return to parking and spill recovery. Results go under `.runtime/mission-*/trial.json`. Use the same seed with `--mode fixed`, `--mode geometry` and `--mode full` for matched comparisons. The ROS 2 Jazzy entry point after building and sourcing the workspace is `ros2 launch g18_nav2 final_mission.launch.py`.
 
 ## First delivery
 
@@ -100,6 +115,9 @@ The timing, spill limits, sites, work areas and dock positions are editable in t
 
 | Check | Evidence and scope |
 | --- | --- |
+| Ordinary autonomous delivery | Seed 18000, P03 to D01 and back to parking. Native Webots took 192.896 s with zero observed collisions. ROS/Nav2 completed the same delivery and return in 207.36 s. |
+| Geometry-only comparison | Using the conservative motion profile with clearance matched to the pallet, the native trial delivered and parked in 329.60 s with zero observed collisions. |
+| Autonomous spill recovery | Seed 18000, P03 to D01, 10 kg standard pallet. Pickup at 59.968 s, loaded spill rescue at 105.664 s, receipt at 181.632 s and return to the parking bay at 226.56 s. Position RMSE was 0.096 m over 207 time-aligned samples. |
 | Loaded route availability | A 0.4 m grid with the largest centred cargo clearance (1.132 m radius), plus a cell-corner margin, connects parking to every pickup and dock approach with **all five shutters closed and all ten possible spill rectangles blocked at once**. Final docking is a separate, straight physical manoeuvre between the rails. |
 | North stock detour | From 4 m south to 4 m north of G05, the open passage is an 8 m straight drive. Closing the shutters makes the loaded robot take a detour of over 32 m on the test grid. |
 | Universal docks | Webots physically settled each of the five catalogue pallets on each of the six docks: **30/30**. This checks support, height and level pose. |
@@ -107,3 +125,7 @@ The timing, spill limits, sites, work areas and dock positions are editable in t
 | Traffic, spills and feedback | Both forklifts completed stock deliveries; the test robot received LiDAR returns and status packets. The simulator probe also checked matching pickup/dock lights and measured intermediate transparency for both a received pallet and a still-reported spill. Offline checks cover forklift routes, worker clearance and standing pose, gate dwell, and spill limits. |
 
 Run `python -m unittest discover -s webots/tests -v` for the facility and integration checks. Run `python webots/tools/smoke_final.py` to repeat the simulator acceptance trip (add `--capture` for the overview and outfeed images, or `--webots PATH` for another installation). It uses a private copy under `.runtime/` and does not alter the open project. A useful next team trial is the same cross-divider delivery with the robot empty and then with a wide pallet, followed by a reported spill on the preferred route.
+
+Run `python webots/tools/evaluate_mission.py PATH_TO_TRIAL` to calculate travel distance, position and heading RMSE and peak encoder acceleration. The distance calculation excludes sampled intervals that contain a recovery teleport. The trial observer counts separate episodes of shared physical contact with nearby fixtures, shutters, workers, forklifts and forklift stock. Normal floor contact and pallet support on top of a rail are excluded.
+
+During assisted ROS recovery, the robot can steer using its onboard scan-matched map after restoring its estimated pose at the dry checkpoint. Nav2 resumes path execution when the ROS position and heading agree with the onboard estimate. The local cargo, range and spill interlocks apply throughout. Use the trial option `--first-ready` with seed 18000 to dispatch the wide P01 pallet to D06.

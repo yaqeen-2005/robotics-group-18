@@ -14,11 +14,15 @@ Topics
 """
 import json
 import math
+import os
+from pathlib import Path
+import sys
 
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Float64, String
+from geometry_msgs.msg import TwistStamped
 
 LIFT_MAX = 0.60
 WHEEL_RADIUS = 0.15
@@ -36,7 +40,8 @@ class WarehouseBridge:
 
         if not rclpy.ok():
             rclpy.init(args=None)
-        self.node = rclpy.create_node('warehouse_bridge')
+        self.node = rclpy.create_node('warehouse_bridge',parameter_overrides=[
+            rclpy.parameter.Parameter('use_sim_time',value=True)])
         log = self.node.get_logger()
 
         # Warehouse radio. Devices exist only in worlds that add them to extensionSlot.
@@ -82,8 +87,71 @@ class WarehouseBridge:
         self.joint_pub = self.node.create_publisher(JointState, '/joint_states', 10)
         self.node.create_subscription(Float64, '/lift/command', self._on_lift_command, 10)
         self.since_lift_publish = 0.0
+        self.mission = None
+        if os.getenv('G18_ROS_MISSION')=='1':
+            self.start_mission()
 
         log.info('Warehouse bridge ready.')
+
+    def start_mission(self):
+        import site
+        # The ROS driver embeds system Python. Load optional camera models
+        # from a compatible Linux venv without replacing its ROS packages.
+        env = Path(os.getenv('G18_VISION_ENV', Path.home()/'.venvs/g18-mission'))
+        packages = env/'lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+        if packages.is_dir():
+            site.addsitedir(str(packages))
+            sys.path.remove(str(packages))
+            sys.path.insert(0,str(packages))
+        repo = Path(os.environ['G18_REPO'])
+        root = repo/'webots'
+        sys.path[:0] = [str(p) for p in (root/'controllers/pallet_robot',root,
+                        repo/'ros2_ws/src/navigation',repo/'ros2_ws/src/camera')]
+        from lidar import LidarSensor
+        from motion_controller import MotionController
+        from odometry import WheelOdometry
+        from sensor_interface import SensorInterface
+        from mission_runtime import MissionRuntime
+        from robot_bringup.mission_navigation import MissionNavigation
+        self.lidar = LidarSensor(self.robot,self.step_ms)
+        self.odom = WheelOdometry(WHEEL_RADIUS,.911)
+        self.sensors = SensorInterface(self.lidar.resolution,self.lidar.fov,
+                            self.lidar.lidar.getMinRange(),self.lidar.lidar.getMaxRange())
+        self.drive_pub = self.node.create_publisher(TwistStamped,'/warehouse/drive',10)
+        self.keyboard = self.robot.getKeyboard()
+        self.keyboard.enable(self.step_ms)
+        self.mission = MissionRuntime(self.robot,self.step_ms,self.lidar.lidar,
+                              MotionController(),root,MissionNavigation(self.node))
+
+    def run_mission(self):
+        now = self.robot.getTime()
+        keys = set()
+        key = self.keyboard.getKey()
+        while key!=-1:
+            keys.add(key & 0xffff)
+            key = self.keyboard.getKey()
+        takeover = bool(keys.intersection(map(ord,' WASDUJ')))
+        manual = (.60*((87 in keys)-(83 in keys)),.50*((65 in keys)-(68 in keys)))
+        if 32 in keys:
+            manual = (0.,0.)
+            self.pending_lift = self.lift_sensor.getValue()
+        jog = (ord('U') in keys)-(ord('J') in keys)
+        if jog and self.stopped_for>=STOPPED_TIME and 32 not in keys:
+            self.pending_lift = LIFT_MAX if jog>0 else 0.
+        elif getattr(self,'jog',0):
+            self.pending_lift = self.lift_sensor.getValue()
+        self.jog = jog
+        valid = self.odom.update(*(e.getValue() for e in self.encoders),now)
+        frame = self.sensors.capture(now,self.lidar.get_scan(),self.odom,valid)
+        h = self.lift_sensor.getValue()
+        moving = self.pending_lift is not None or abs(h-self.lift_target)>LIFT_TOLERANCE
+        v,w,lift = self.mission.step(now,frame,h,self.stopped_for>=STOPPED_TIME,moving,manual,takeover)
+        if lift is not None:
+            self.pending_lift = lift
+        cmd = TwistStamped()
+        cmd.header.stamp = self.node.get_clock().now().to_msg()
+        cmd.twist.linear.x,cmd.twist.angular.z = float(v),float(w)
+        self.drive_pub.publish(cmd)
 
     # ---- callbacks -------------------------------------------------------
 
@@ -107,9 +175,12 @@ class WarehouseBridge:
     # ---- per simulation step ---------------------------------------------
 
     def step(self):
-        rclpy.spin_once(self.node, timeout_sec=0)
+        for _ in range(8 if self.mission else 1):
+            rclpy.spin_once(self.node, timeout_sec=0)
         self._forward_radio()
         self._update_lift()
+        if self.mission:
+            self.run_mission()
 
     def _forward_radio(self):
         if self.rx is None:
@@ -127,6 +198,8 @@ class WarehouseBridge:
                 self.result_pub.publish(msg)
             else:
                 self.status_pub.publish(msg)
+                if self.mission and kind=='warehouse_status':
+                    self.mission.packet = json.loads(text)
 
     def _update_lift(self):
         angles = [sensor.getValue() for sensor in self.encoders]

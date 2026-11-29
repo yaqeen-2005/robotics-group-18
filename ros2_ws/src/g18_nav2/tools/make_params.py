@@ -39,7 +39,7 @@ c = params('controller_server')
 c['controller_frequency'] = 20.0
 c['progress_checker']['required_movement_radius'] = 0.3
 c['progress_checker']['movement_time_allowance'] = 15.0
-c['general_goal_checker']['xy_goal_tolerance'] = 0.3
+c['general_goal_checker']['xy_goal_tolerance'] = 0.10
 c['general_goal_checker']['yaw_goal_tolerance'] = 0.4
 c['FollowPath'] = {
     'plugin': 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',

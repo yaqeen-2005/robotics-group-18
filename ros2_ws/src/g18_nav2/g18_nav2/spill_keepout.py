@@ -31,11 +31,6 @@ from g18_nav2.go_to import START, warehouse_to_map
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
-# The hall is 96 x 64 m centred on the warehouse origin; cover it with a margin.
-HALL_X = (-50.0, 50.0)
-HALL_Y = (-34.0, 34.0)
-
-
 def spill_rect_in_map(center, size, margin, start=START):
     cx, cy = center
     hx = size[0] / 2 + margin        # half extent along warehouse x + margin
@@ -86,15 +81,13 @@ class SpillKeepout(Node):
         self.info_pub = self.create_publisher(CostmapFilterInfo, '/costmap_filter_info', LATCHED)
         self.create_subscription(String, '/warehouse/status', self.on_status, LATCHED)
 
-        self.empty = self.make_empty_grid()
         self.last_ids = None
         self.publish_info()
         self.publish_mask([])   # start with no keepout areas
 
-    def make_empty_grid(self):
-        # Hall corners in the map frame decide the mask's extent.
-        corners = [warehouse_to_map(x, y, 0.0, START)[:2] for x in HALL_X for y in HALL_Y]
-        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+    def make_empty_grid(self, rects):
+        xs = [0., self.resolution] + [x for rect in rects for x in rect[:2]]
+        ys = [0., self.resolution] + [y for rect in rects for y in rect[2:]]
         grid = OccupancyGrid()
         grid.header.frame_id = 'map'
         grid.info.resolution = self.resolution
@@ -117,13 +110,11 @@ class SpillKeepout(Node):
         self.info_pub.publish(info)
 
     def publish_mask(self, spills):
-        grid = OccupancyGrid()
-        grid.header.frame_id = 'map'
+        rects = [spill_rect_in_map(s['center'], s['size'], self.margin) for s in spills]
+        grid = self.make_empty_grid(rects)
         grid.header.stamp = self.get_clock().now().to_msg()
-        grid.info = self.empty.info
-        grid.data = list(self.empty.data)
-        for spill in spills:
-            fill_rect(grid, spill_rect_in_map(spill['center'], spill['size'], self.margin))
+        for rect in rects:
+            fill_rect(grid, rect)
         self.mask_pub.publish(grid)
 
     def on_status(self, msg):

@@ -25,34 +25,23 @@ reporting, controlled blockages and a pallet output bay. See the
 - Reusable normal/wide pallet models and a front LiDAR device.
 - Keyboard driving and lift control, with a stationary check before lift commands.
 
-**Validation is partial.** Subsequent Webots checks reproduced and corrected
-lift startup oscillation, then checked settling and three empty lift cycles.
-Driving and loaded handling still require the manual acceptance checklist;
-see `webots/README.md` for the test scope.
-
-The robot can attempt to raise a pallet through physical contact; it does not
-have an attachment mechanism yet. Mapping, localisation, autonomous navigation,
-confirmed cargo-state coordination and comparative trials are not integrated.
-The robot controller has no privileged world-pose access or saved occupancy map.
+In the final warehouse, press **Play** and click **Start autonomous mode**. The robot builds its map while working, selects a ready pallet, docks, adjusts clearance and motion to its load, delivers and returns to parking. See the final-world guide for dependencies, controls and reproducible trials.
 
 ## Repository layout and ownership
 
-- `webots/`: active world, robot, pallets and manual bring-up controller.
+- `webots/`: final warehouse, physical pallets, facility supervisor and onboard delivery controller.
 - `ros2_ws/src/navigation/`: Yi's A* planner, unknown-map exploration,
   door/person risk handling, event store, training artifacts and mock delivery
-  demonstrations. It is not connected to the Webots robot controller.
+  demonstrations. The final controller uses these modules on its live observations.
 - `ros2_ws/src/camera/`: Yi's pretrained YOLO person detector. The Webots
   person-camera probe and realistic worker assets are under `webots/`.
-- Other existing ROS directories: retained for their owners and historical reference.
+- `ros2_ws/src/robot_bringup/` and `ros2_ws/src/g18_nav2/`: Webots bridge, SLAM Toolbox, Nav2 and final mission launch.
 - `ros2_ws/src/robot_description/` and `warehouse_simulation/`: legacy Gazebo prototype.
 - `docs/archive/README-gazebo.md`: previous project README, preserved verbatim.
 
 Thomas owns physical robot/lift/load geometry. Xu owns warehouse/exploration/tasks;
-Sirui owns integration and cargo-aware planning. Yi's navigation and camera
-components are present but are not yet wired into autonomous Webots driving.
+Sirui owns integration and cargo-aware planning. The final mission combines Yi's navigation and camera components with Yaqeen's motion gate.
 
 The project objective remains mapping an initially unknown warehouse, completing
-pallet deliveries and adapting clearance/motion to cargo. Team planning should
-now account for native Webots interfaces; ROS/Nav2 integration is no longer an
-assumption of this prototype. Reused and AI-assisted work must be recorded in
+pallet deliveries and adapting clearance and motion to cargo. Reused and AI-assisted work must be recorded in
 contribution/report declarations.

@@ -13,16 +13,22 @@ The facility supervisor (people, forklifts, orders, gates, spills) runs as usual
   `ros-jazzy-ros2-control`, `ros-jazzy-ros2-controllers`, `ros-jazzy-navigation2`,
   `ros-jazzy-nav2-bringup`, `ros-jazzy-slam-toolbox`, `ros-jazzy-teleop-twist-keyboard`.
 - In WSL: `export WEBOTS_HOME=/mnt/c/<path to>/Webots`.
-- `%USERPROFILE%\.wslconfig` needs `[wsl2]` / `dnsTunneling=false`. Otherwise
-  `/etc/resolv.conf` holds 10.255.255.254 instead of the Windows host, and
-  webots_ros2 cannot reach Webots ("Cannot connect to Webots instance").
+- The bridge discovers the Windows host through the WSL default route. Set `G18_WEBOTS_HOST` to override the address on a custom network.
+- For onboard camera inference, install the camera requirements in a Linux Python environment. The driver looks in `~/.venvs/g18-mission` or the directory given by `G18_VISION_ENV`. With Ubuntu 24.04 and ROS Jazzy, create it from the repository root:
+
+```bash
+python3 -m venv --system-site-packages ~/.venvs/g18-mission
+~/.venvs/g18-mission/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+~/.venvs/g18-mission/bin/pip install 'numpy<2' 'opencv-python<4.12' -r ros2_ws/src/camera/requirements.txt
+```
 
 ## Build and run
 
 ```bash
 cd ros2_ws
-colcon build --symlink-install --packages-select robot_bringup
+colcon build --symlink-install --packages-select robot_bringup g18_nav2
 source install/setup.bash
+ros2 launch g18_nav2 final_mission.launch.py                          # autonomous demonstration
 ros2 launch robot_bringup webots_bridge.launch.py                      # final_warehouse.wbt
 ros2 launch robot_bringup webots_bridge.launch.py world:=integration_test.wbt
 ```
@@ -45,7 +51,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true
 | `/cmd_vel` | `geometry_msgs/TwistStamped` | diff_drive_controller; 0.5 s timeout stops the wheels |
 | `/odom`, TF `odom→base_link` | `nav_msgs/Odometry` | wheel odometry only (slips on spills) |
 | `/scan` | `sensor_msgs/LaserScan` | frame `front_lidar`, 180°, 12 m, 10 Hz; angle_min = −π/2, positive increment (`scan_normalizer` reverses Webots' `/scan_raw`, which slam_toolbox otherwise mirrors) |
-| `/joint_states`, `/tf_static` | | robot_state_publisher uses the URDF Webots generates from the PROTO; `base_link→base_footprint` comes from a static publisher in the launch file |
+| `/joint_states`, `/tf_static` | | robot_state_publisher uses the bridge URDF for wheel joints and fixed transforms, including the base footprint |
 | `/clock` | | simulation time; use `use_sim_time:=true` everywhere |
 | `/warehouse/status` | `std_msgs/String` | JSON `warehouse_status` (latched, ~2 Hz) |
 | `/warehouse/command` | `std_msgs/String` | JSON facility command, e.g. `{"op":"report","id":"spill_1","value":true}` |

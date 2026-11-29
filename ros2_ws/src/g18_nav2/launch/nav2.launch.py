@@ -12,7 +12,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, TimerAction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EqualsSubstitution, LaunchConfiguration
@@ -45,6 +46,22 @@ def generate_launch_description():
                      'node_names': ['slam_toolbox'], 'bond_timeout': 0.0}])
 
     def navigation(context):
+        if LaunchConfiguration('delivery').perform(context) == 'true':
+            # Delivery issues FollowPath directly. A second navigator would own
+            # an independent mission and is unnecessary for these action goals.
+            servers = [('nav2_controller','controller_server'),
+                       ('nav2_planner','planner_server'),
+                       ('nav2_velocity_smoother','velocity_smoother'),
+                       ('nav2_collision_monitor','collision_monitor')]
+            nodes = [Node(package=package, executable=name, name=name,
+                          parameters=[params, {'use_sim_time': True}], output='screen',
+                          remappings=[('cmd_vel','cmd_vel_nav')] if name in
+                                     ('controller_server','velocity_smoother') else [])
+                     for package,name in servers]
+            nodes.append(Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                              name='delivery_lifecycle', parameters=[{'use_sim_time':True,
+                              'autostart':True,'node_names':[name for _,name in servers]}]))
+            return nodes
         # planner:=astar swaps the navigate_to_pose behaviour tree for one whose
         # ComputePathToPose calls astar_planner (Yi's A*) instead of planner_server.
         params_file = params
@@ -72,17 +89,21 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('rviz')),
         launch_arguments={'use_sim_time': 'true'}.items())
 
+    first_map = ExecuteProcess(cmd=['ros2','topic','echo','/map','nav_msgs/msg/OccupancyGrid',
+        '--once','--field','info.width','--qos-durability','transient_local'],output='screen')
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=os.path.join(pkg, 'config', 'nav2_params.yaml')),
         DeclareLaunchArgument('slam_params_file', default_value=os.path.join(pkg, 'config', 'slam_mapping.yaml')),
         DeclareLaunchArgument('slam', default_value='true', description='Start slam_toolbox'),
+        DeclareLaunchArgument('delivery', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('planner', default_value='smac', choices=['smac', 'astar'],
                               description="Global planner: Smac Hybrid-A* or Yi's A*"),
         slam_launch,
         slam_lifecycle,
-        # Give SLAM a moment to publish map->odom before the costmaps start.
-        TimerAction(period=5.0, actions=[OpaqueFunction(function=navigation)]),
+        RegisterEventHandler(OnProcessExit(target_action=first_map,on_exit=lambda event,context:
+                             [OpaqueFunction(function=navigation)] if event.returncode==0 else [])),
+        first_map,
         spill_keepout,
         astar,
         rviz,

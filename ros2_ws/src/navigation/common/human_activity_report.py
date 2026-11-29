@@ -74,7 +74,7 @@ def export_human_encounter_regions(events, grid, attributes, map_id, output, thr
             continue
         if grid[y][x] < 0 or grid[y][x] >= 50:
             continue
-        probability = attributes.values[y][x][HUMAN_PROBABILITY]
+        probability = float(attributes.values[y][x][HUMAN_PROBABILITY])
         if report["detections"] and probability >= threshold:
             regions.append({**report, "human_probability": probability})
     Path(output).write_text(json.dumps({"map_id": map_id, "threshold": threshold,

@@ -127,7 +127,12 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
             label = station['id']+'_'+suffix
             parts.append(f'Solid {{ name "{label}" model "{label}" translation {x-.70*entry} {y+.24*side*entry} 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape {{ appearance USE TEAL geometry Box {{ size 0.05 0.08 0.08 }} }} ] }}')
     parts.extend([f'''DEF TRANSPORT_ROBOT PalletRobot {{ translation {px} {py} .16 rotation 0 0 1 -1.570796327
- extensionSlot [ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }} ] }}''',
+ customData "meridian" extensionSlot [
+ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }}
+ Lidar {{ name "rear_lidar" translation -.52 0 .13 rotation 0 0 1 3.14159265 horizontalResolution 180
+ fieldOfView 3.14159265 verticalFieldOfView .05 numberOfLayers 1 minRange .05 maxRange 12 }}
+ Camera {{ name "person_camera" translation .65 0 .35 rotation 0 1 0 -.15 width 640 height 480 fieldOfView 1.3 }}
+ ] }}''',
     'DEF FINAL_MANAGER Robot { name "final_warehouse" supervisor TRUE controller "final_warehouse" children [ Emitter { name "events" channel 18 } Receiver { name "commands" channel 19 } ] }'])
     return '\n'.join(parts)+'\n'
 

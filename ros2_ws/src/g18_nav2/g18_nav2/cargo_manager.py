@@ -13,6 +13,9 @@ fragile loads should be driven more slowly.
     ros2 run g18_nav2 cargo_manager --ros-args -p use_sim_time:=true -p force_profile:=wide   # test without a pickup
 """
 import json
+import os
+import sys
+from g18_nav2.astar_planner import find_navigation_dir
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -24,10 +27,8 @@ from std_msgs.msg import String
 
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
-# Empty robot outline in base_link (drive axle at the origin, x forward).
-BODY_FRONT, BODY_REAR, BODY_HALF_WIDTH = 0.56, -0.52, 0.47
-# The lift platform (and so the pallet centre) sits over the drive axle.
-PALLET_CENTRE_X = 0.0
+sys.path.insert(0,find_navigation_dir())
+from common.clearance import FIXED_DECK, cargo_footprint
 
 # The five catalogue profiles (webots/config/integration_scenario.json), used
 # for force_profile tests. Real orders carry their own deck_size_m/mass/handling.
@@ -38,17 +39,6 @@ PROFILES = {
     'heavy':    {'deck_size_m': [0.8, 1.2, 0.08], 'mass_kg': 40, 'handling': 'heavy'},
     'fragile':  {'deck_size_m': [0.8, 1.2, 0.08], 'mass_kg': 8, 'handling': 'fragile'},
 }
-
-
-def cargo_footprint(deck_size):
-    front, rear, half = BODY_FRONT, BODY_REAR, BODY_HALF_WIDTH
-    if deck_size is not None:
-        front = max(front, PALLET_CENTRE_X + deck_size[0] / 2)   # pallet sticks out past the front?
-        rear = min(rear, PALLET_CENTRE_X - deck_size[0] / 2)     # past the rear? (negative, hence min)
-        half = max(half, deck_size[1] / 2)                       # wider than the body?
-    return [(round(front, 3), round(half, 3)), (round(front, 3), round(-half, 3)),
-            (round(rear, 3), round(-half, 3)), (round(rear, 3), round(half, 3))]
-
 
 
 def cargo_speed_limit(cargo):
@@ -93,7 +83,8 @@ class CargoManager(Node):
             status = json.loads(msg.data)
         except json.JSONDecodeError:
             return
-        carried = [o for o in status.get('output_pallets', []) if o.get('status') == 'in_transit']
+        carried = [o for o in status.get('output_pallets', []) if (
+            o['id']==status['carried_order'] if 'carried_order' in status else o.get('status')=='in_transit')]
         if carried:
             order = carried[0]
             self.apply(f"{order['id']}:{order.get('profile')}", order)
@@ -105,7 +96,8 @@ class CargoManager(Node):
             return
         self.cargo_key, self.cargo = key, cargo
         self.republish()
-        limit = cargo_speed_limit(cargo)
+        comparison = os.getenv('G18_COMPARISON','full')
+        limit = cargo_speed_limit(PROFILES['fragile'] if comparison in ('geometry','fixed') else cargo)
         speed = SpeedLimit()
         speed.header.frame_id = 'base_link'
         speed.header.stamp = self.get_clock().now().to_msg()
@@ -117,7 +109,8 @@ class CargoManager(Node):
                                f'speed limit {"none" if limit == 0 else f"{limit} m/s"}')
 
     def republish(self):
-        outline = cargo_footprint(self.cargo['deck_size_m'] if self.cargo else None)
+        deck = FIXED_DECK if os.getenv('G18_COMPARISON')=='fixed' else (self.cargo['deck_size_m'] if self.cargo else None)
+        outline = cargo_footprint(deck)
         msg = Polygon()
         msg.points = [Point32(x=float(x), y=float(y), z=0.0) for x, y in outline]
         for pub in self.fp_pubs:
