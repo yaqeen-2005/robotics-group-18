@@ -162,7 +162,9 @@ params('behavior_server')['rotational_acc_lim'] = 1.5
 
 # --- Velocity limits (within robot_bringup/config/ros2_control.yaml limits).
 v = params('velocity_smoother')
-v.update({'max_velocity': [0.6, 0.0, 0.8], 'min_velocity': [0.0, 0.0, -0.8],
+# Reverse up to 0.15 m/s for recoveries only (RPP has allow_reversing: false); the
+# escape recovery backs up at most 0.3 m and only where the SLAM map shows free space.
+v.update({'max_velocity': [0.6, 0.0, 0.8], 'min_velocity': [-0.15, 0.0, -0.8],
           'max_accel': [0.6, 0.0, 1.5], 'max_decel': [-1.0, 0.0, -1.5]})
 
 # --- Collision monitor: slow down, then stop, when something is right ahead.
@@ -187,7 +189,7 @@ cmon['StopZone'] = {
     'enabled': True,
     'holonomic': False,
     # checked in order; the first sub-polygon matching the current velocity applies
-    'velocity_polygons': ['rotation', 'forward'],
+    'velocity_polygons': ['rotation', 'forward', 'reverse'],
     'rotation': {   # turning in place: circle swept by the body corners (0.73 m + margin)
         'points': '[[0.8, 0.0], [0.57, 0.57], [0.0, 0.8], [-0.57, 0.57], '
                   '[-0.8, 0.0], [-0.57, -0.57], [0.0, -0.8], [0.57, -0.57]]',
@@ -197,6 +199,14 @@ cmon['StopZone'] = {
     'forward': {    # driving forward: 0.4 m ahead of the bumper
         'points': '[[0.95, 0.5], [0.95, -0.5], [0.56, -0.5], [0.56, 0.5]]',
         'linear_min': 0.05, 'linear_max': 1.0,
+        'theta_min': -2.0, 'theta_max': 2.0,
+    },
+    # backing up (escape recovery only): 0.3 m behind the bumper. Without a polygon for
+    # negative speeds the monitor keeps the last one and stops the robot. The front
+    # LiDAR rarely sees back here; escape checks the SLAM map before reversing.
+    'reverse': {
+        'points': '[[-0.52, 0.5], [-0.52, -0.5], [-0.82, -0.5], [-0.82, 0.5]]',
+        'linear_min': -1.0, 'linear_max': -0.05,
         'theta_min': -2.0, 'theta_max': 2.0,
     },
 }

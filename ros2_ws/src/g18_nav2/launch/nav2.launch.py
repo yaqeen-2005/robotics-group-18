@@ -67,6 +67,12 @@ def generate_launch_description():
                  condition=IfCondition(EqualsSubstitution(LaunchConfiguration('planner'), 'astar')),
                  parameters=[{'use_sim_time': True}])
 
+    # Footprint-aware recovery for wedged robots / long pallets; the A* behaviour
+    # tree calls it as <BackUp server_name="escape"/>.
+    escape = Node(package='g18_nav2', executable='escape', output='screen',
+                  condition=IfCondition(EqualsSubstitution(LaunchConfiguration('planner'), 'astar')),
+                  parameters=[{'use_sim_time': True}])
+
     rviz = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'rviz_launch.py')),
         condition=IfCondition(LaunchConfiguration('rviz')),
@@ -85,5 +91,6 @@ def generate_launch_description():
         TimerAction(period=5.0, actions=[OpaqueFunction(function=navigation)]),
         spill_keepout,
         astar,
+        escape,
         rviz,
     ])

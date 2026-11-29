@@ -35,6 +35,7 @@ setup(
             'spill_keepout = g18_nav2.spill_keepout:main',
             'cargo_manager = g18_nav2.cargo_manager:main',
             'astar_planner = g18_nav2.astar_planner:main',
+            'escape = g18_nav2.escape:main',
         ],
     },
 )

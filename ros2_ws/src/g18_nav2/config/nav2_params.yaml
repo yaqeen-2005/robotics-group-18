@@ -172,7 +172,7 @@ velocity_smoother:
     scale_velocities: false
     feedback: OPEN_LOOP
     max_velocity: [0.6, 0.0, 0.8]
-    min_velocity: [0.0, 0.0, -0.8]
+    min_velocity: [-0.15, 0.0, -0.8]
     max_accel: [0.6, 0.0, 1.5]
     max_decel: [-1.0, 0.0, -1.5]
     odom_topic: odom
@@ -209,11 +209,13 @@ collision_monitor:
       polygon_pub_topic: stop_zone
       enabled: true
       holonomic: false
-      velocity_polygons: [rotation, forward]
+      velocity_polygons: [rotation, forward, reverse]
       rotation: {points: '[[0.8, 0.0], [0.57, 0.57], [0.0, 0.8], [-0.57, 0.57], [-0.8, 0.0], [-0.57, -0.57],
           [0.0, -0.8], [0.57, -0.57]]', linear_min: -0.05, linear_max: 0.05, theta_min: -2.0, theta_max: 2.0}
       forward: {points: '[[0.95, 0.5], [0.95, -0.5], [0.56, -0.5], [0.56, 0.5]]', linear_min: 0.05, linear_max: 1.0,
         theta_min: -2.0, theta_max: 2.0}
+      reverse: {points: '[[-0.52, 0.5], [-0.52, -0.5], [-0.82, -0.5], [-0.82, 0.5]]', linear_min: -1.0,
+        linear_max: -0.05, theta_min: -2.0, theta_max: 2.0}
 docking_server:
   ros__parameters:
     controller_frequency: 50.0
