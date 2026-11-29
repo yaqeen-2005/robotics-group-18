@@ -21,6 +21,7 @@ def build():
     parts=['''#VRML_SIM R2025a utf8
 EXTERNPROTO "../protos/PalletRobot.proto"
 IMPORTABLE EXTERNPROTO "../protos/TestLoad.proto"
+EXTERNPROTO "../protos/character/CharacterSkin.proto"
 WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinateSystem "ENU"
   contactProperties [ ContactProperties { material1 "support" material2 "floor" coulombFriction [ 0.01 ] }
                       ContactProperties { material1 "tyre" material2 "floor" coulombFriction [ 1 ] }

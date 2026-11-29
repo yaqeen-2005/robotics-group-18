@@ -1,0 +1,19 @@
+{
+  "default": {
+    "archive": "factory_busy_v1.zip",
+    "seed": 18,
+    "trials": 16,
+    "tasks": 300,
+    "available_tasks": 5000,
+    "training_maps": 1,
+    "objective": {
+      "distance": 1.0,
+      "blockage": 4.0,
+      "human": 10.0,
+      "uncertainty": 3.0,
+      "robot_encounter": 4.0,
+      "turn": 0.5
+    },
+    "score": 83.6203
+  }
+}

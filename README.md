@@ -38,15 +38,18 @@ The robot controller has no privileged world-pose access or saved occupancy map.
 ## Repository layout and ownership
 
 - `webots/`: active world, robot, pallets and manual bring-up controller.
-- `ros2_ws/src/navigation/`: existing planner, map attributes and event-store work,
-  retained in place and unchanged. It is not connected to the Webots controller.
+- `ros2_ws/src/navigation/`: Yi's A* planner, unknown-map exploration,
+  door/person risk handling, event store, training artifacts and mock delivery
+  demonstrations. It is not connected to the Webots robot controller.
+- `ros2_ws/src/camera/`: Yi's pretrained YOLO person detector. The Webots
+  person-camera probe and realistic worker assets are under `webots/`.
 - Other existing ROS directories: retained for their owners and historical reference.
 - `ros2_ws/src/robot_description/` and `warehouse_simulation/`: legacy Gazebo prototype.
 - `docs/archive/README-gazebo.md`: previous project README, preserved verbatim.
 
 Thomas owns physical robot/lift/load geometry. Xu owns warehouse/exploration/tasks;
-Sirui owns integration and cargo-aware planning. Yi and Yaqeen retain their own
-components; their implementation was not migrated or modified in this change.
+Sirui owns integration and cargo-aware planning. Yi's navigation and camera
+components are present but are not yet wired into autonomous Webots driving.
 
 The project objective remains mapping an initially unknown warehouse, completing
 pallet deliveries and adapting clearance/motion to cargo. Team planning should

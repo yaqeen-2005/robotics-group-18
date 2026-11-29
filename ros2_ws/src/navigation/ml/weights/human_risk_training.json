@@ -1,0 +1,10 @@
+{
+  "archive": "human_risk_v1.zip",
+  "samples": 6000,
+  "training_samples": 4800,
+  "validation_samples": 1200,
+  "epochs": 12,
+  "seed": 18,
+  "validation_accuracy": 0.9983,
+  "synthetic": true
+}

@@ -139,15 +139,14 @@ def fixture_model(item, variant):
 
 
 def person(spec,index):
-    ident=spec['id']; parts=[]
-    for side,suffix in ((-1,'R'),(1,'L')):
-        leg=box((0,0,-.33),(.17,.16,.66),'JEANS')+box((.055,0,-.685),(.28,.16,.11),'RUBBER')
-        parts.append(pose((0,side*.13,.77),leg,(0,1,0,0),ident+'_LEG_'+suffix))
-        parts.append(box((.025,side*.245,1.06),(.145,.13,.51),'NAVY',(0,1,0,-.12)))
-    parts += [box((0,0,1.09),(.31,.43,.64),'VEST' if index%3 else 'AMBER'), box((0,0,1.06),(.319,.442,.085),'BONE'),
-              ball((0,0,1.58),(.155,.152,.19),'SKIN'+str(index%2)),ball((0,0,1.72),(.171,.168,.095),'GOLD'),
-              cylinder((.018,0,1.69),.181,.032,'GOLD')]
-    return solid(ident,(*spec['start'],0),' '.join(parts),pose((0,0,.87),'Capsule { radius .29 height 1.15 subdivision 12 }'))
+    ident=spec['id']
+    # Keep the supervisor's existing leg fields while the textured Skin supplies
+    # the camera-visible geometry. The Skin uses the same floor origin as this Robot.
+    legs=' '.join(pose((0,0,0),'',(0,1,0,0),ident+'_LEG_'+side) for side in ('L','R'))
+    collider=pose((0,0,.87),'Capsule { radius .29 height 1.15 subdivision 12 }')
+    return (f'DEF {ident} Robot {{ name "{ident.lower()}" translation {vec((*spec["start"],0))} '
+            f'children [ CharacterSkin {{ model "Robert" name "worker_skin" }} {legs} ] '
+            f'controller "worker_skin" boundingObject {collider} }}')
 
 
 def truck(spec):
