@@ -179,7 +179,7 @@ class Delivery:
             updated = next((j for j in orders if j['id']==self.job['id']),None)
             if updated:
                 self.job = updated
-            elif phase not in ('Leave delivery','Receipt','Return to parking'):
+            elif phase not in ('Leave delivery','Receipt','Return to parking','Park at bay'):
                 return self.fail('Active order disappeared',now)
         job = self.job
         if phase == 'Dispatch':
@@ -206,10 +206,29 @@ class Delivery:
                 if phase=='Return to parking':
                     if not still:
                         return Request(stop=True)
-                    self.job = None
-                    return self.phase_to('Dispatch',now)
+                    return self.phase_to('Park at bay',now)
                 return self.phase_to('Dock at pickup' if pickup else 'Dock at delivery',now)
             return cmd
+        if phase=='Park at bay':
+            if now-self.since>75.:
+                return self.fail('Parking marker alignment timed out',now)
+            marker = station_offset(camera,'PARK')
+            self.aligned |= marker is not None
+            if not self.aligned:
+                return Request(w=.32)
+            dx,dy = packet['parking'][0]-pose[0],packet['parking'][1]-pose[1]
+            distance = math.hypot(dx,dy)
+            error = math.remainder(math.atan2(dy,dx)-pose[2],math.tau)
+            direction = 1 if abs(error)<=math.pi/2 else -1
+            if direction<0:
+                error = math.remainder(error+math.pi,math.tau)
+            aligned = distance < .075
+            v = direction*min(.15,distance) if abs(error)<.30 else 0.
+            w = turn(error,.32)
+            if aligned and still:
+                self.job = None
+                return self.phase_to('Dispatch',now)
+            return Request(v=v,w=w,stop=aligned)
         if phase in ('Dock at pickup','Dock at delivery'):
             if now-self.since > 100.:
                 return self.fail('Station markers could not be aligned',now)

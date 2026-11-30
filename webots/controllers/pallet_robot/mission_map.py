@@ -24,14 +24,15 @@ def integrate(pose, before, after):
 
 class TrackedMap(LiveMapper):
     """Share the team's scan matcher, inverse sensor model and calibrated odometry."""
-    def __init__(self, start, front, rear, resolution=.16):
-        def scanner(device, offset, yaw):
-            return OccupancyMapper(dict(translation_m=[offset, 0, .13], yaw_rad=yaw,
+    def __init__(self, start, scanners, resolution=.16):
+        def scanner(device, x, y, yaw):
+            return OccupancyMapper(dict(translation_m=[x, y, .13], yaw_rad=yaw,
                 horizontal_resolution=device.getHorizontalResolution(), horizontal_fov_rad=device.getFov(),
                 min_range_m=device.getMinRange(), max_range_m=device.getMaxRange()), resolution)
-        self.grid = scanner(front, .52, 0.)
-        self.rear = scanner(rear, -.52, math.pi)
-        self.rear.evidence = self.grid.evidence
+        self.scanners = [scanner(*mount) for mount in scanners]
+        self.grid = self.scanners[0]
+        for device in self.scanners[1:]:
+            device.evidence = self.grid.evidence
         self.pose = tuple(start)
         self.previous = (0., 0., 0.)
         self.history = deque(maxlen=6500)
@@ -47,16 +48,16 @@ class TrackedMap(LiveMapper):
         if not self.history or now - self.history[-1][0] >= .064 - 1e-6:
             self.history.append((now, self.pose))
 
-    def observe(self, now, front, rear):
+    def observe(self, now, scans):
         if now - self.last_scan < .42:
             return False
         moved = (self.last_pose is not None and (math.dist(self.pose[:2], self.last_pose[:2]) > .12
                  or abs(math.remainder(self.pose[2]-self.last_pose[2], math.tau)) > .08))
         if moved:
-            self.pose = self.align(self.pose, front)
+            self.pose = self.align(self.pose, scans[0])
         undo = {}
         self.observations.clear()
-        for device, scan in ((self.grid, front), (self.rear, rear)):
+        for device, scan in zip(self.scanners,scans):
             free, hits = device.update(self.pose, scan, clear_to_max=True, undo=undo)
             self.observations.update(dict.fromkeys(free, False))
             self.observations.update(dict.fromkeys(hits, True))
@@ -129,6 +130,16 @@ class SurveyGrid:
     def inside(self, cell):
         return 0 <= cell[0] < self.raw.shape[1] and 0 <= cell[1] < self.raw.shape[0]
 
+    @staticmethod
+    def travel_distances(free, origin):
+        indices = np.arange(free.size,dtype=np.int32).reshape(free.shape)
+        horizontal = indices[:,:-1][free[:,:-1] & free[:,1:]]
+        vertical = indices[:-1][free[:-1] & free[1:]]
+        a = np.concatenate((horizontal,vertical))
+        b = np.concatenate((horizontal+1,vertical+free.shape[1]))
+        graph = coo_matrix((np.ones(len(a)),(a,b)),shape=(free.size,free.size)).tocsr()
+        return dijkstra(graph,directed=False,indices=indices[origin[1],origin[0]],unweighted=True).reshape(free.shape)
+
     def frontier_distances(self, dest, radius):
         """Estimate remaining travel around observed walls to rank exploration goals."""
         if not self.inside(dest):
@@ -144,13 +155,7 @@ class SurveyGrid:
             free &= np.hypot(dx,dy)>=radius+self.res/math.sqrt(2)
         if not free[dest[1],dest[0]]:
             return None
-        indices = np.arange(free.size,dtype=np.int32).reshape(free.shape)
-        horizontal = indices[:,:-1][free[:,:-1] & free[:,1:]]
-        vertical = indices[:-1][free[:-1] & free[1:]]
-        a = np.concatenate((horizontal,vertical))
-        b = np.concatenate((horizontal+1,vertical+free.shape[1]))
-        graph = coo_matrix((np.ones(len(a)),(a,b)),shape=(free.size,free.size)).tocsr()
-        return dijkstra(graph,directed=False,indices=indices[dest[1],dest[0]],unweighted=True).reshape(free.shape)*self.res
+        return self.travel_distances(free,dest)*self.res
 
     def route(self, start, goal, radius, *, explore=False, visited=()):
         free = self.mask(radius)
@@ -186,7 +191,10 @@ class SurveyGrid:
             fx, fy = np.array(self._frontiers).T
             ys, xs = nearest[:, fy, fx]
             keep = np.hypot(xs-fx, ys-fy)*self.res < radius + 1.1
-            candidates = set(zip(xs[keep].tolist(), ys[keep].tolist()))
+            observed = self.raw == 0
+            candidates = {(x,y) for x,y,tx,ty in zip(xs[keep],ys[keep],fx[keep],fy[keep])
+                          if segment_clear(observed,(x,y),(tx,ty))}
+            travel = self.travel_distances(reachable,source)*self.res
             remaining = self.frontier_distances(dest,radius)
             if remaining is not None and not any(np.isfinite(remaining[y,x]) for x,y in candidates):
                 remaining = None
@@ -195,7 +203,7 @@ class SurveyGrid:
                 if math.dist(start, xy) < .85 or any(math.dist(xy, v) < 1.65 for v in visited):
                     return math.inf
                 distance = remaining[cell[1],cell[0]] if remaining is not None else math.dist(xy,goal)
-                return distance + .25*math.dist(start, xy)
+                return distance + .85*travel[cell[1],cell[0]]
             if not candidates:
                 return [], False
             dest = min(sorted(candidates), key=score)
@@ -210,7 +218,18 @@ class SurveyGrid:
         roomy = self.distance >= radius + self.res/math.sqrt(2) + .23
         smooth_free = self.risks.smoothing_mask(self, roomy) if self.risks else roomy
         corners = shortcut(cells, smooth_free)
-        path = entry + [self.xy(c) for c in corners[1:]]
+        # Consecutive points on the same straight run trace the identical swept
+        # segment. Keep its endpoint so speed control does not brake at every cell.
+        straight = []
+        for point in corners:
+            if len(straight)>=2:
+                a,b = straight[-2:]
+                dx,dy = b[0]-a[0],b[1]-a[1]
+                ex,ey = point[0]-b[0],point[1]-b[1]
+                if dx*ey==dy*ex and dx*ex+dy*ey>0:
+                    straight.pop()
+            straight.append(point)
+        path = entry + [self.xy(c) for c in straight[1:]]
         if direct:
             path.append(tuple(goal))
         return path, bool(direct)

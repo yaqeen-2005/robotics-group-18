@@ -15,6 +15,7 @@ from delivery import Delivery, Request
 from docking import station_offset
 from mission_map import SurveyGrid, TrackedMap
 from mission_perception import EncounterMap
+from side_ranges import SideRangeArray
 
 
 class MissionRuntime:
@@ -25,6 +26,7 @@ class MissionRuntime:
         self.tx = robot.getDevice('warehouse_commands')
         self.rear = robot.getDevice('rear_lidar')
         self.rear.enable(step*2)
+        self.sides = [SideRangeArray(robot, side, step*2) for side in ('left','right')]
         self.front = front
         self.navigation = navigation
         self.camera = robot.getDevice('dock_camera')
@@ -48,10 +50,12 @@ class MissionRuntime:
         self.recovering_ros = False
         self.active = False
         self._directions = []
-        for sensor, sign in ((front,1),(self.rear,-1)):
+        self.scanners = ((front,.52,0.,0.),(self.rear,-.52,0.,math.pi),
+                         (self.sides[0],0.,.48,math.pi/2),(self.sides[1],0.,-.48,-math.pi/2))
+        for sensor,sx,sy,yaw in self.scanners:
             n = sensor.getHorizontalResolution()
             angles = sensor.getFov()*(.5-(np.arange(n)+.5)/n)
-            self._directions.append((sign*np.cos(angles),sign*np.sin(angles),sign*.52))
+            self._directions.append((np.cos(angles+yaw),np.sin(angles+yaw),sx,sy,sensor.getMinRange()))
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S_%fZ')
         self.out = Path(os.getenv('G18_MISSION_RESULTS',root/'results'/'missions'))/stamp
         self.out.mkdir(parents=True)
@@ -89,16 +93,19 @@ class MissionRuntime:
             return
         pickup = self.mission.phase in ('Lift','Leave pickup','Dock at pickup')
         station = job['station' if pickup else 'destination']
+        parking = self.mission.phase=='Park at bay'
+        if parking:
+            station = 'PARK'
         offset = station_offset(self.camera,station)
         if offset is None:
             return
         x,y,w = offset
-        centre = job['pickup' if pickup else 'dropoff']
-        heading = math.remainder((math.pi if pickup or job['entry']==1 else 0.)-w,math.tau)
+        centre = self.packet['parking'] if parking else job['pickup' if pickup else 'dropoff']
+        heading = math.remainder((math.pi if parking or pickup or job['entry']==1 else 0.)-w,math.tau)
         c,s = math.cos(heading),math.sin(heading)
         self.mapper.pose = (centre[0]-c*x+s*y,centre[1]-s*x-c*y,heading)
 
-    def unsafe(self, request, frame, rear, cargo, now):
+    def unsafe(self, request, frame, scans, cargo, now):
         v,w = request.v,request.w
         actual_v,actual_w = frame.velocity
         if abs(v)+abs(w)+abs(actual_v)+abs(actual_w)<.015:
@@ -106,10 +113,10 @@ class MissionRuntime:
         if self.risks and now < self.risks.person_until and v > 0.:
             return True
         chunks = []
-        for scan,(cs,sn,offset) in zip((frame.ranges_m,rear),self._directions):
+        for scan,(cs,sn,sx,sy,min_range) in zip(scans,self._directions):
             rr = np.asarray(scan)
-            valid = np.isfinite(rr) & (rr>=frame.min_range_m) & (rr<2.8)
-            chunks.append((offset+rr[valid]*cs[valid],rr[valid]*sn[valid]))
+            valid = np.isfinite(rr) & (rr>=min_range) & (rr<2.8)
+            chunks.append((sx+rr[valid]*cs[valid],sy+rr[valid]*sn[valid]))
         x = np.concatenate([p[0] for p in chunks])
         y = np.concatenate([p[1] for p in chunks])
         profile = CARGO_PROFILES[self.gate.motion.profile_name]
@@ -123,13 +130,11 @@ class MissionRuntime:
         # chassis envelope active on those returns, and full cargo checks elsewhere.
         rail = np.zeros(len(x),bool)
         phase = self.mission.phase
-        rail_phases = ('Dock at delivery','Leave pickup')
-        if self.mission.mode=='fixed':
-            rail_phases += ('Dock at pickup','Leave delivery')
+        rail_phases = ('Dock at delivery','Leave pickup','Dock at pickup','Leave delivery')
         if self.active and self.mission.job and phase in rail_phases:
             centre = self.mission.job['pickup' if phase in ('Leave pickup','Dock at pickup') else 'dropoff']
             wx,wy = px+c*x-s*y-centre[0],py+s*x+c*y-centre[1]
-            rail = (abs(wx)<1.20) & (abs(abs(wy)-.58)<.082)
+            rail = (abs(wx)<1.23) & (abs(abs(wy)-.58)<.115)
         # Project in the requested direction far enough to brake from the measured speed.
         distance = .16*v + math.copysign(actual_v**2/(2*profile.max_deceleration),actual_v)
         angle = .16*w + math.copysign(actual_w**2/(2*profile.max_angular_acceleration),actual_w)
@@ -164,7 +169,7 @@ class MissionRuntime:
                 self.navigation.cancel()
             return (*self.gate.motion.stop(),None)
         if self.mapper is None:
-            self.mapper = TrackedMap(p['parking'],self.front,self.rear)
+            self.mapper = TrackedMap(p['parking'],self.scanners)
         self.mapper.predict(now,frame.odom_pose)
         pending = bool(p['recovery_pending'])
         if p['recovery_epoch'] != self.recovery_epoch:
@@ -204,10 +209,10 @@ class MissionRuntime:
                 self.mapper.pose = estimate
         if self.pose_lost:
             self.mission.fail('Recovery estimate unavailable; relocalisation required',now)
-        rear = self.rear.getRangeImage()
+        scans = (frame.ranges_m,self.rear.getRangeImage(),*(s.getRangeImage() for s in self.sides))
         changed = False
-        if not pending and not self.pose_lost and any(math.isfinite(r) for r in (*frame.ranges_m,*rear)):
-            changed = self.mapper.observe(now,frame.ranges_m,rear)
+        if not pending and not self.pose_lost and any(math.isfinite(r) for scan in scans for r in scan):
+            changed = self.mapper.observe(now,scans)
         if changed and active:
             self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None)
         reports = tuple(site['id'] for site in p['reported_spills'])
@@ -231,7 +236,7 @@ class MissionRuntime:
         if stop:
             req = Request(stop=True)
         elif active:
-            if old_phase in ('Dock at pickup','Dock at delivery','Leave pickup','Leave delivery','Lift','Lower'):
+            if old_phase in ('Dock at pickup','Dock at delivery','Leave pickup','Leave delivery','Lift','Lower','Park at bay'):
                 self.dock_anchor()
             req = self.mission.step(now,self.mapper.pose,p,self.survey,self.camera,height,still,
                                     self.gate.active_load==confirmed)
@@ -259,7 +264,7 @@ class MissionRuntime:
                 self.mission.detail = 'Waiting for SLAM localisation'
             elif active and not geometry_ready:
                 self.mission.detail = 'Waiting for costmap footprints'
-        if active and self.unsafe(req,frame,rear,cargo,now):
+        if active and self.unsafe(req,frame,scans,cargo,now):
             req.stop = True
             if self.blocked_since is None:
                 self.blocked_since = now
@@ -272,7 +277,7 @@ class MissionRuntime:
             if now-self.blocked_since>25.:
                 req = self.mission.fail('Local clearance remained blocked',now)
             else:
-                self.mission.detail = 'Waiting for local clearance'
+                self.mission.detail = 'Waiting for local clearance: '+self.obstacle
         else:
             if (req.v or req.w) or old_phase != self.mission.phase:
                 self.blocked_since = None

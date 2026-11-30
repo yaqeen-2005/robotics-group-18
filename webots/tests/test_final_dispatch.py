@@ -26,7 +26,7 @@ class DeliveryTests(unittest.TestCase):
         policy = Delivery()
         policy.phase = 'Return to parking'
         packet = dict(parking=(0.,0.,0.),output_pallets=[],carried_order=None)
-        for still,expected in ((False,'Return to parking'),(True,'Dispatch')):
+        for still,expected in ((False,'Return to parking'),(True,'Park at bay')):
             req = policy.step(1.,(0.,0.,0.),packet,None,None,0.,still,True)
             self.assertTrue(req.stop)
             self.assertEqual(policy.phase,expected)

@@ -56,7 +56,7 @@ class TrialFacility(Facility):
     def command(self, data):
         previous_phase = self.mission
         super().command(data)
-        if previous_phase.startswith('Return to parking') and self.mission.startswith('Dispatch'):
+        if previous_phase.startswith('Park at bay') and self.mission.startswith('Dispatch'):
             self.parked_after = self.dispatch.deliveries
 
 

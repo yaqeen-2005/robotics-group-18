@@ -15,7 +15,7 @@ python -m venv --system-site-packages .venv
 
 Press **Play**, then click **Start autonomous mode** in the warehouse overlay or press **B** in the 3D view. Driving or lift keys take over manually. The highlighted order and destination show which job the robot is handling.
 
-The robot starts with its parking pose and station coordinates. It builds the occupancy grid from wheel encoders and range scans, explores towards unknown destinations and uses station markers for final alignment. Dispatch estimates travel time for both legs with the relevant cargo limits. A ready order takes priority after three other deliveries. The facility confirms physical pickup and receipt. If the wheels slip and the robot stalls in a spill, the facility reports it and restores the robot and pallet to a checked dry position. The controller restores its own estimate at the checkpoint time and plans around the report.
+The robot starts with its parking pose and station coordinates. Its front and rear LiDAR cover the aisles. Two arrays of 25 short-range beams measure clearance from physical obstacles beside the axle during turns with an overhanging pallet. It builds the occupancy grid from wheel encoders and these range scans, explores towards unknown destinations and uses station markers for final alignment. Dispatch estimates travel time for both legs with the relevant cargo limits. A ready order takes priority after three other deliveries. The facility confirms physical pickup and receipt. If the wheels slip and the robot stalls in a spill, the facility reports it and restores the robot and pallet to a checked dry position. The controller restores its own estimate at the checkpoint time and plans around the report.
 
 For a reproducible Webots trial, run `python webots/tools/smoke_autonomy.py --seed 18000 --spill`. The observer checks delivery, return to parking and spill recovery. Results go under `.runtime/mission-*/trial.json`. Use the same seed with `--mode fixed`, `--mode geometry` and `--mode full` for matched comparisons. The ROS 2 Jazzy entry point after building and sourcing the workspace is `ros2 launch g18_nav2 final_mission.launch.py`.
 
@@ -86,7 +86,7 @@ These are planner clearances including the 5 cm margin. A driver aligned perfect
 | D03 | Pack north | East |
 | D04 | Despatch east | West |
 | D05 | Bulk freight | West |
-| D06 | Cross-dock | East |
+| D06 | Cross-dock, at (6.5, -27.6) m inside the bay | East |
 
 - **Pallets:** All three ports draw from the same five [integration-world profiles](config/integration_scenario.json): standard 10 kg, wide 18 kg, long 20 kg, heavy 40 kg and fragile 8 kg. During outfeed the supervisor moves the pallet at 0.72 m/s and pauses if its next position is occupied. At the end it becomes the original physical `TestLoad`, at the same position. The unmodified robot lifts and carries it by contact. Storage machinery behind the wall and removal after receipt are simulated handoffs.
 - **People:** Seven workers choose random visible destinations inside their own work areas. They avoid obstacles, other people and robot freight. At a truck crossing they look ahead, yield and, if already in its lane, step aside when there is room. The truck stops if a person is still too close. Both yield near the robot. Workers settle into a neutral standing pose whenever they stop, including when traffic is paused.
@@ -116,7 +116,8 @@ The timing, spill limits, sites, work areas and dock positions are editable in t
 | Check | Evidence and scope |
 | --- | --- |
 | Ordinary autonomous delivery | Seed 18000, P03 to D01 and back to parking. Native Webots took 192.896 s with zero observed collisions. ROS/Nav2 completed the same delivery and return in 207.36 s. |
-| ROS assisted spill recovery | Seed 18000, vision enabled. The robot recovered its loaded pallet, delivered at D01 and stopped in its parking bay at 244.992 s. The observer recorded zero robot and pallet collisions. Position RMSE was 0.119 m across 225 samples. |
+| Wide pallet across the warehouse | Seed 18000 with `--first-ready`, native Webots. The robot carried the 18 kg wide pallet from P01 to D06, received delivery confirmation and returned to its marked parking bay. The trip covered 156.45 m in 546.112 simulated seconds with zero recorded robot or pallet contacts. Position RMSE was 0.324 m across 524 aligned samples. |
+| ROS assisted spill recovery | Seed 18000, vision enabled. After one loaded spill recovery the robot delivered at D01 and parked using the bay markers. The trial took 234.88 simulation seconds and covered 64.76 m. The observer recorded zero robot and pallet contacts. Position RMSE was 0.081 m across 215 aligned samples. |
 | Fixed conservative comparison | The robot picked up the standard pallet on seed 18000. Its fixed travel envelope continued to block movement after replanning, so the robot stopped at 146.24 s. The observer recorded zero collisions and a failed delivery. |
 | Geometry-only comparison | Using the conservative motion profile with clearance matched to the pallet, the native trial delivered and parked in 329.60 s with zero observed collisions. |
 | Autonomous spill recovery | Seed 18000, P03 to D01, 10 kg standard pallet. Pickup at 59.968 s, loaded spill rescue at 105.664 s, receipt at 181.632 s and return to the parking bay at 226.56 s. Position RMSE was 0.096 m over 207 time-aligned samples. |

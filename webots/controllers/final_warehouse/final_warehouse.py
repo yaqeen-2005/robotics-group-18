@@ -45,6 +45,7 @@ class Facility:
         self.mission = 'Manual control'
         self.root = sim.getRoot().getField('children')
         self.items = {}
+        self.retired_pallets = []
         self.emitter = sim.getDevice('events'); self.receiver = sim.getDevice('commands'); self.receiver.enable(self.step_ms)
         self.keyboard = sim.getKeyboard(); self.keyboard.enable(self.step_ms)
         self.held, self.seq = set(), 0
@@ -163,6 +164,11 @@ class Facility:
                 for job in self.dispatch.jobs if job]
 
     def run_dispatch(self, robot, actors, freight):
+        # Let camera and LiDAR frames finish observing a pallet before Webots
+        # destroys its Solid. The delivered pallet has already faded completely.
+        while self.retired_pallets and self.now>=self.retired_pallets[0][0]:
+            _,retired = self.retired_pallets.pop(0)
+            retired.remove()
         feed=CFG['dispatch']
         def clear(centre, half_x, half_y, ignore=None):
             external=[robot]+actors+[(pos,radius) for job,pos,radius in freight if job is not ignore]
@@ -184,7 +190,11 @@ class Facility:
                 self.dispatch.observe(job,self.now,node.getPosition(),robot[0],orient[8]>.993,yaw,speed)
             elif old=='delivered':
                 if self.dispatch.release(job,self.now,clear(job.dock['at'],1.15,.65,job)):
-                    node.remove(); del self.items[job.ident]; self.log('order_cleared',id=job.ident)
+                    node.getField('translation').setSFVec3f([0.,0.,-40.])
+                    node.resetPhysics()
+                    self.retired_pallets.append((self.now+1.,node))
+                    del self.items[job.ident]
+                    self.log('order_cleared',id=job.ident)
                 elif job.fade_elapsed>0:
                     node.getField('transparency').setSFFloat(job.transparency)
             if old!=job.phase:
