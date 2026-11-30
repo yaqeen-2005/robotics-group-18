@@ -8,6 +8,12 @@ This file records the features implemented by each group member. It can be used 
 
 ## Thomas Morris:
 
+- Tested the 18 kg wide pallet on the P01 to D06 route. Moved the cross-dock stand clear of the reserve doorway and added side-facing distance sensors after the contact log identified a pallet corner brushing a chair during a turn. Added camera markers for the return to parking. The completed delivery and return covered 156.45 m with zero recorded robot or pallet contacts.
+
+- Connected the final warehouse to the ROS 2 delivery launch and tested the physical P03 to D01 delivery and return using SLAM Toolbox and Nav2. Added trial measurements for robot and pallet contacts, travel distance, encoder acceleration and localisation error against the simulator trace.
+
+- Integrated the team controllers into the final warehouse with a clickable autonomous start, physical pickup and delivery confirmation, and a return to the parking bay. Added a seeded trial that places a spill on the loaded route and checks recovery, delivery and return.
+
 - Started the project's move to Webots and set up the directory structure for worlds, reusable models, textures and Python controllers. This gave the team a common simulator setup for testing individual components and integrating them later.
 - Modelled and textured the first 12 m by 10 m test warehouse. Added normal and wide pallets, pickup and drop-off stands, and narrow and wide passages so the team could check basic driving, lifting, pallet clearance and collisions in a small, repeatable layout.
 - Built the robot model with independently driven wheels, physical collision shapes, wheel encoders, a front LiDAR mount and a central telescopic lift. Wrote the Python keyboard controller for driving, turning and raising or lowering the platform. The controller requires the wheels to stop before the lift moves and holds the platform at its current height when the lift key is released.

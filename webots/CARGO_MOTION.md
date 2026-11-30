@@ -1,6 +1,16 @@
 # Cargo motion control - team guide
 
-## Quick test
+## Integrated warehouse
+
+For the current demonstration, open `worlds/final_warehouse.wbt`, press **Play**
+and click **Start autonomous mode**. The mission controller feeds confirmed load
+state to the cargo motion gate. In the component worlds the profile keys are
+Z (empty), N (standard), C (wide) and Q (fragile). F prints the motion limits.
+See the [final warehouse operator guide](FINAL_WAREHOUSE.md) for the integrated controls.
+
+## Original feature-branch procedure
+
+The instructions below document the standalone implementation at commit `832c7ec`.
 
 Open `worlds/warehouse.wbt` or `worlds/integration_test.wbt` for manual profile
 experiments. Stop before pressing Z (empty), X (standard), C (wide), Q (fragile).

@@ -16,7 +16,7 @@
     {"id":"D03", "name":"Pack north", "at":[8,28], "entry":1},
     {"id":"D04", "name":"Despatch east", "at":[44.8,20], "entry":-1},
     {"id":"D05", "name":"Bulk freight", "at":[44.8,-16], "entry":-1},
-    {"id":"D06", "name":"Cross-dock", "at":[2,-28], "entry":1}
+    {"id":"D06", "name":"Cross-dock", "at":[6.5,-27.6], "entry":1}
   ],
   "crossings": [
     {"id":"WEST", "x":-37, "w":6, "mode":"open"},

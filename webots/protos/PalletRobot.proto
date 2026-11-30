@@ -4,6 +4,7 @@ PROTO PalletRobot [
   field SFVec3f translation 0 -3 0.16
   field SFRotation rotation 0 0 1 0
   field SFString controller "pallet_robot"
+  field SFString customData ""
   field MFNode extensionSlot []
   field SFString leftTyreMaterial "tyre"
   field SFString rightTyreMaterial "tyre"
@@ -13,8 +14,17 @@ Robot {
   rotation IS rotation
   name "group18_pallet_robot"
   controller IS controller
+  customData IS customData
   children [
     Group { children IS extensionSlot }
+    Camera {
+      name "dock_camera"
+      translation 0 0 2.09
+      width 160
+      height 80
+      fieldOfView 2
+      recognition Recognition { maxRange 6 occlusion 1 }
+    }
     Pose { translation 0 0 0.10 children [ Shape {
       appearance PBRAppearance { baseColor 0.9 0.65 0.05 roughness 0.7 metalness 0 }
       geometry Box { size 0.99 0.68 0.18 }

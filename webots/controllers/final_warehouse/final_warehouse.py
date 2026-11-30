@@ -12,6 +12,7 @@ from layout import CFG, EMPTY_RADIUS, GATE_COIL, PERSON_RADIUS, PROFILES, ROOT, 
 from operations import Dispatch, Gate, Spills
 from traffic import make_traffic
 from layout import wet_tyres
+from spill_recovery import SpillRecovery
 
 sys.path.insert(0, str(ROOT/'tools'))
 from build_integration_world import load_node
@@ -34,8 +35,17 @@ class Facility:
         self.body = self.node('TRANSPORT_ROBOT')
         self.tyres=[self.body.getField(side+'TyreMaterial') for side in ('left','right')]
         self.wet=(False,False)
+        self.recovery = SpillRecovery()
+        self.motion = {}
+        self.autonomous = False
+        self.mode_epoch = 0
+        self.mouse = sim.getMouse()
+        self.mouse.enable(self.step_ms)
+        self.mouse_down = False
+        self.mission = 'Manual control'
         self.root = sim.getRoot().getField('children')
         self.items = {}
+        self.retired_pallets = []
         self.emitter = sim.getDevice('events'); self.receiver = sim.getDevice('commands'); self.receiver.enable(self.step_ms)
         self.keyboard = sim.getKeyboard(); self.keyboard.enable(self.step_ms)
         self.held, self.seq = set(), 0
@@ -76,18 +86,44 @@ class Facility:
     def command(self, data):
         if not isinstance(data, dict): raise ValueError('Expected a JSON object.')
         op, value = data.get('op'), data.get('value')
-        if op == 'report': self.spills.report(data.get('id'),value)
+        if op == 'drive_status':
+            speed = float(data['wheel_m_s'])
+            if not math.isfinite(speed):
+                raise ValueError('Invalid wheel speed')
+            self.motion = dict(received_at=self.now, wheel_m_s=speed, rescue_stop=data.get('rescue_stop') is True)
+            summary = str(data.get('mission', 'Manual control'))[:120]
+            if summary != self.mission:
+                self.log('mission', state=summary)
+                self.mission = summary
+            return
+        if op == 'autonomous' and type(value) is bool:
+            self.set_mode(value)
+        elif op == 'report': self.spills.report(data.get('id'),value)
         elif op in ('traffic','random_spills') and type(value) is bool:
             if op == 'traffic': self.traffic_enabled = value
             else: self.random_spills = value
         else: raise ValueError('Expected report, traffic or random_spills with a boolean value.')
         self.log('command', command=data)
 
+    def set_mode(self, enabled):
+        if self.autonomous != enabled:
+            self.autonomous = enabled
+            self.mode_epoch += 1
+            self.next_publish = self.now
+            self.log('autonomous', enabled=enabled)
+
     def inputs(self):
         keys=set(); key=self.keyboard.getKey()
         while key != -1:
             keys.add(key & 0xffff); key=self.keyboard.getKey()
         pressed=keys-self.held; self.held=keys
+        mouse = self.mouse.getState()
+        clicked = mouse.left and not self.mouse_down and .012 <= mouse.u <= .36 and .295 <= mouse.v <= .354
+        self.mouse_down = mouse.left
+        if clicked or ord('B') in pressed:
+            self.set_mode(not self.autonomous)
+        if keys.intersection(map(ord, ' WASDUJ')):
+            self.set_mode(False)
         for index in range(3):
             if ord('1')+index in pressed: self.focus=index; self.next_camera=0
         if ord('V') in pressed: self.camera=(self.camera+1)%4; self.next_camera=0; self.set_camera()
@@ -101,10 +137,11 @@ class Facility:
             try:
                 data=json.loads(self.receiver.getString()); self.command(data)
                 result={'ok':True}
-            except (ValueError,TypeError) as error:
+            except (KeyError,ValueError,TypeError) as error:
                 result={'ok':False,'reason':str(error)}
-            self.radio(dict(type='command_result',request_id=data.get('request_id') if isinstance(data,dict) else None,
-                            op=data.get('op') if isinstance(data,dict) else None,simulation_time_s=self.now,**result))
+            if not isinstance(data, dict) or data.get('op') != 'drive_status' or not result['ok']:
+                self.radio(dict(type='command_result',request_id=data.get('request_id') if isinstance(data,dict) else None,
+                                op=data.get('op') if isinstance(data,dict) else None,simulation_time_s=self.now,**result))
             self.receiver.nextPacket()
 
     def insert(self, job, physical):
@@ -127,6 +164,11 @@ class Facility:
                 for job in self.dispatch.jobs if job]
 
     def run_dispatch(self, robot, actors, freight):
+        # Let camera and LiDAR frames finish observing a pallet before Webots
+        # destroys its Solid. The delivered pallet has already faded completely.
+        while self.retired_pallets and self.now>=self.retired_pallets[0][0]:
+            _,retired = self.retired_pallets.pop(0)
+            retired.remove()
         feed=CFG['dispatch']
         def clear(centre, half_x, half_y, ignore=None):
             external=[robot]+actors+[(pos,radius) for job,pos,radius in freight if job is not ignore]
@@ -148,7 +190,11 @@ class Facility:
                 self.dispatch.observe(job,self.now,node.getPosition(),robot[0],orient[8]>.993,yaw,speed)
             elif old=='delivered':
                 if self.dispatch.release(job,self.now,clear(job.dock['at'],1.15,.65,job)):
-                    node.remove(); del self.items[job.ident]; self.log('order_cleared',id=job.ident)
+                    node.getField('translation').setSFVec3f([0.,0.,-40.])
+                    node.resetPhysics()
+                    self.retired_pallets.append((self.now+1.,node))
+                    del self.items[job.ident]
+                    self.log('order_cleared',id=job.ident)
                 elif job.fade_elapsed>0:
                     node.getField('transparency').setSFFloat(job.transparency)
             if old!=job.phase:
@@ -190,6 +236,7 @@ class Facility:
             self.put(ident+'_STOCK','rotation',(0,0,1,truck.cargo_yaw),'Rotation')
         for person in self.people:
             ident=person.spec['id']; self.put(ident,'translation',(*person.pos,0)); self.put(ident,'rotation',(0,0,1,person.yaw),'Rotation')
+            self.node(ident).getField('customData').setSFString(f'{person.leg_angle:.3f}')
             for suffix,side in [('L',1),('R',-1)]: self.put(ident+'_LEG_'+suffix,'rotation',(0,1,0,side*person.leg_angle),'Rotation')
         return [(p.pos,PERSON_RADIUS) for p in self.people]+[(t.pos,TRUCK_RADIUS) for t in self.trucks]+[(t.cargo[:2],.85) for t in self.trucks]
 
@@ -229,6 +276,8 @@ class Facility:
                   f'{self.inspector}: '+('reported' if self.inspector in self.spills.reported else 'not reported')+'   [H] toggle')
         else: note='[1-3] lane    [V] camera    [I] inspect spill'
         self.label(4,note,.242,0xEEF0CC,.039)
+        self.label(7,'[  Pause autonomy  ]' if self.autonomous else '[  Start autonomous mode  ]',.295,0x65FFE3,.054)
+        self.label(8,self.mission,.358,0xFFFFFF,.039)
         if self.banner and self.now >= self.banner[3]: self.banner=None
         title,detail,ink=self.banner[:3] if self.banner else ('','',0xFFFFFF)
         self.label(5,title,.442,0xFFFFFF,.109,.365)
@@ -263,10 +312,33 @@ class Facility:
             if separation<1.0 and job.phase!='feeding': radius=max(radius,separation+size)
         robot=(pos[:2],radius)
         actors=self.gate_and_traffic(robot,freight); self.run_dispatch(robot,actors,freight)
+        carried = seated = None
+        for job in self.dispatch.jobs:
+            if not job or job.phase != 'in_transit':
+                continue
+            pallet = self.items[job.ident]
+            xyz = pallet.getPosition()
+            if xyz[2] > SEAT_Z + .055 and math.dist(pos[:2], xyz[:2]) < .35 and pallet.getOrientation()[8] > .985:
+                carried = job.ident
+            elif (abs(xyz[2] - SEAT_Z) < .026 and math.dist(xyz[:2], job.dock['at']) < .22
+                  and pallet.getOrientation()[8] > .993 and math.hypot(*pallet.getVelocity()[:3]) < .055):
+                seated = job.ident
+        self.recovery.update(self, pos, radius, actors, carried)
+        if any(wet) and self.motion:
+            # Viscous drag models a sticky spill. The wheel encoders continue
+            # turning on the low-friction contact while chassis progress stalls.
+            vx,vy = self.body.getVelocity()[:2]
+            drag = 180. if all(wet) else 65.
+            self.body.addForce([-drag*vx,-drag*vy,0],False)
         if self.now>=self.next_publish:
             self.display()
             self.radio(dict(type='warehouse_status',schema_version=1,seq=self.seq,simulation_time_s=self.now,frame='warehouse',
-                 reported_spills=self.spills.public(),output_pallets=[job.public() for job in self.dispatch.jobs if job],
+                 parking=[*CFG['parking'], -math.pi/2], autonomous=self.autonomous, mode_epoch=self.mode_epoch,
+                 carried_order=carried, seated_order=seated, recovery_pending=self.recovery.pending,
+                 recovery_epoch=self.recovery.epoch, recovery_checkpoint_s=self.recovery.restored_time,
+                 reported_spills=self.spills.public(),output_pallets=[
+                     dict(**job.public(), entry=job.dock['entry'], deliveries_waited=self.dispatch.deliveries-job.ready_after)
+                     for job in self.dispatch.jobs if job],
                  gates=[dict(id=g.spec['id'],mode=g.spec['mode'],state=g.phase,open=g.phase=='open') for g in self.gates]))
             self.seq+=1; self.next_publish=self.now+.48
         if self.camera in (2,3) and self.now>=self.next_camera: self.set_camera(); self.next_camera=self.now+.15

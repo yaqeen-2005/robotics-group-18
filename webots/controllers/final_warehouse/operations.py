@@ -107,6 +107,7 @@ class Job:
     completed_at: float = -1.
     fade_elapsed: float = 0.
     receipt_checked_at: float = -1.
+    ready_after: int = 0
 
     @property
     def ident(self):
@@ -130,6 +131,7 @@ class Job:
 class Dispatch:
     def __init__(self, seed):
         self.rng, self.serial = random.Random(seed), 0
+        self.deliveries = 0
         self.jobs = [None] * len(CFG['dispatch']['lanes_y'])
         self.due = [1 + CONFIG_STAGGER * index for index in range(len(self.jobs))]
 
@@ -151,6 +153,7 @@ class Dispatch:
         job.x = min(job.pickup[0], job.x + CFG['dispatch']['belt_m_s'] * dt)
         if job.x >= job.pickup[0]:
             job.phase = 'ready'
+            job.ready_after = self.deliveries
             return True
         return False
 
@@ -170,6 +173,7 @@ class Dispatch:
                 job.seated_since = now
             elif now - job.seated_since >= 1.2:
                 job.phase, job.completed_at = 'delivered', now
+                self.deliveries += 1
 
     def release(self, job, now, clear):
         if job.phase != 'delivered':

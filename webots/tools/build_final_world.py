@@ -5,6 +5,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'controllers/final_warehouse'))
+sys.path.insert(0, str(ROOT/'controllers/pallet_robot'))
+from side_ranges import MAX_RANGE, beams
 from layout import CFG, FORK_OFFSET, GATE_COIL, GATE_HEAD_HEIGHT, SLATS, SLAT_HEIGHT, camera_view, fixtures, gates, stations
 from final_models import bounds, box, cylinder, fixture_model, materials, person, pose, shape, sign, solid, stock_load, surface, truck, vec
 
@@ -120,8 +122,24 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         parts.append(pose((x,y,-2),rim,ident=ident+'_REPORT'))
     for label,x,y in [('aisle_a',-17,-3.9),('aisle_b',-17,4.15),('bypass',42,2.7),('bypass',-37,2.7),('short',-4,2.3),('cart',3,2.3),('bulk',8.5,2.3)]:
         parts.append(sign(label,(x,y,.018),(4.0,1)))
+    for station in [*stations(),dict(id='PARK',at=CFG['parking'],entry=1)]:
+        x,y = station['at']
+        entry = station['entry']
+        for suffix, side in [('L',-1),('R',1)]:
+            label = station['id']+'_'+suffix
+            parts.append(f'Solid {{ name "{label}" model "{label}" translation {x-.70*entry} {y+.24*side*entry} 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape {{ appearance USE TEAL geometry Box {{ size 0.05 0.08 0.08 }} }} ] }}')
+    side_devices = '\n'.join(
+        f'DistanceSensor {{ name "{name}" translation 0 {y} .13 rotation 0 0 1 {angle} '
+        f'lookupTable [ 0 0 0, {MAX_RANGE} {MAX_RANGE} 0 ] }}'
+        for side,y in [('left',.48),('right',-.48)] for name,angle in beams(side))
     parts.extend([f'''DEF TRANSPORT_ROBOT PalletRobot {{ translation {px} {py} .16 rotation 0 0 1 -1.570796327
- extensionSlot [ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }} ] }}''',
+ customData "meridian" extensionSlot [
+ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }}
+ Lidar {{ name "rear_lidar" translation -.52 0 .13 rotation 0 0 1 3.14159265 horizontalResolution 180
+ fieldOfView 3.14159265 verticalFieldOfView .05 numberOfLayers 1 minRange .05 maxRange 12 }}
+ {side_devices}
+ Camera {{ name "person_camera" translation .65 0 .35 rotation 0 1 0 -.15 width 640 height 480 fieldOfView 1.3 }}
+ ] }}''',
     'DEF FINAL_MANAGER Robot { name "final_warehouse" supervisor TRUE controller "final_warehouse" children [ Emitter { name "events" channel 18 } Receiver { name "commands" channel 19 } ] }'])
     return '\n'.join(parts)+'\n'
 
