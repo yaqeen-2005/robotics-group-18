@@ -36,7 +36,21 @@ def evaluate(folder):
             err.append(math.dist(xy,(float(sample['x_est_m']),float(sample['y_est_m'])))**2)
             angles.append(math.remainder(float(row['yaw_rad'])-float(sample['yaw_est_rad']),math.tau)**2)
     rms = lambda values: math.sqrt(sum(values)/len(values)) if values else None
-    return dict(trial=json.loads((folder/'trial.json').read_text()),travel_m=travelled,
+    loaded = [r for r in autonomous if r['phase']=='Travel to delivery' and r['cargo']!='empty']
+    accel = sorted(abs(float(r['encoder_accel_m_s2'])) for r in loaded)
+    by_order = {}
+    for order in sorted({r['order'] for r in loaded}):
+        samples = [r for r in loaded if r['order']==order]
+        accelerations = sorted(abs(float(r['encoder_accel_m_s2'])) for r in samples)
+        by_order[order] = dict(profile=samples[0]['cargo'], samples=len(samples),
+            travel_phase_span_s=float(samples[-1]['time_s'])-float(samples[0]['time_s']),
+            peak_speed_m_s=max(abs(float(r['encoder_m_s'])) for r in samples),
+            peak_turn_rad_s=max(abs(float(r['encoder_rad_s'])) for r in samples),
+            p95_accel_m_s2=accelerations[math.ceil(.95*len(samples))-1])
+    return dict(loaded_orders=by_order,trial=json.loads((folder/'trial.json').read_text()),travel_m=travelled,
+                loaded_samples=len(loaded),loaded_peak_accel_m_s2=max(accel,default=None),
+                loaded_p95_accel_m_s2=accel[math.ceil(.95*len(accel))-1] if accel else None,
+                loaded_peak_turn_rad_s=max((abs(float(r['encoder_rad_s'])) for r in loaded),default=None),
                 aligned_samples=len(err),position_rmse_m=rms(err),heading_rmse_rad=rms(angles),
                 peak_encoder_accel_m_s2=max((abs(float(r['encoder_accel_m_s2'])) for r in autonomous),default=None))
 

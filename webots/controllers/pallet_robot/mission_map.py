@@ -157,8 +157,29 @@ class SurveyGrid:
             return None
         return self.travel_distances(free,dest)*self.res
 
-    def route(self, start, goal, radius, *, explore=False, visited=()):
+    def observed(self, xy):
+        x,y = self.cell(xy)
+        return self.inside((x,y)) and self.raw[y,x] != -1
+
+    def preview(self, xy, columns=36, rows=14):
+        """North-up overview of observed cells, with the estimated robot pose."""
+        height,width = self.raw.shape
+        scale = max(1, math.ceil(width/columns), math.ceil(height/rows))
+        cells = np.full((rows,columns),' ',dtype='<U1')
+        for value,mark in ((0,'.'),(100,'#')):
+            ys,xs = np.nonzero(self.raw == value)
+            cells[ys//scale,xs//scale] = mark
+        x,y = self.cell(xy)
+        if self.inside((x,y)):
+            cells[y//scale,x//scale] = '@'
+        return [''.join(row) for row in cells[::-1]]
+
+    def route(self, start, goal, radius, *, explore=False, visited=(), detour=None, rng=None):
         free = self.mask(radius)
+        if detour:
+            bx,by = self.cell(detour[0])
+            yy,xx = np.ogrid[:free.shape[0],:free.shape[1]]
+            free &= ((xx-bx)**2+(yy-by)**2)*self.res**2 > .65**2
         source, dest = self.cell(start), self.cell(goal)
         if not self.inside(source):
             return [], False
@@ -206,16 +227,25 @@ class SurveyGrid:
                 return distance + .85*travel[cell[1],cell[0]]
             if not candidates:
                 return [], False
-            dest = min(sorted(candidates), key=score)
-            if not math.isfinite(score(dest)):
+            ranked = sorted((score(cell),cell) for cell in sorted(candidates))
+            if not math.isfinite(ranked[0][0]):
                 return [], False
+            dest = ranked[0][1]
+            if detour:
+                choices = [(cost,cell) for cost,cell in ranked if cost <= ranked[0][0]+3.]
+                weights = []
+                for cost,cell in choices:
+                    x,y = self.xy(cell)
+                    angle = math.atan2(y-start[1],x-start[0])
+                    weights.append(math.exp(.9*math.cos(angle-detour[1])-.5*(cost-ranked[0][0])))
+                dest = rng.choices([cell for _,cell in choices],weights=weights,k=1)[0]
         grid = np.where(free, 0, 100).tolist()
         attributes = self.risks.for_plan(self,radius) if self.risks else None
         cells = plan_path(grid, source, dest, attributes)
         if not cells:
             return [], False
         # Preserve detours chosen for encounter risk while straightening clear segments.
-        roomy = self.distance >= radius + self.res/math.sqrt(2) + .23
+        roomy = free & (self.distance >= radius + self.res/math.sqrt(2) + .23)
         smooth_free = self.risks.smoothing_mask(self, roomy) if self.risks else roomy
         corners = shortcut(cells, smooth_free)
         # Consecutive points on the same straight run trace the identical swept

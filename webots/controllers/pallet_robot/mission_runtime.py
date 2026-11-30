@@ -45,6 +45,7 @@ class MissionRuntime:
         self.last_phase = None
         self.last_spills = None
         self.next_grid = 0.
+        self.next_preview = 0.
         self.rejected_epoch = None
         self.pose_lost = False
         self.recovering_ros = False
@@ -270,6 +271,8 @@ class MissionRuntime:
                 self.blocked_since = now
                 print(f'[AMR {now:.1f}s] Local stop: {self.obstacle}',flush=True)
             elif now-self.blocked_since>2. and self.mission.path:
+                self.mission.remember_blockage(self.mapper.pose,self.mission.path[0],
+                                               self.mission.geometry(cargo),now,self.survey)
                 self.risks.event('PATH_BLOCKED',self.mission.path[0])
                 self.mission.invalidate()
                 self.mission.retry_at = now+.6
@@ -288,7 +291,11 @@ class MissionRuntime:
         if now>=self.next_send or self.mission.phase != self.last_phase:
             detail = 'Spill reported; recovering' if pending else self.mission.detail
             title = ' / '.join(filter(None,(self.mission.phase,job['id'] if active and job else '',detail)))
-            self.send(op='drive_status',wheel_m_s=frame.velocity[0],rescue_stop=pending,mission=title)
+            extra = {}
+            if self.survey and now >= self.next_preview:
+                extra['map_preview'] = self.survey.preview(self.mapper.pose[:2])
+                self.next_preview = now+2.
+            self.send(op='drive_status',wheel_m_s=frame.velocity[0],rescue_stop=pending,mission=title,**extra)
             self.next_send = now+.16
         if self.mission.phase != self.last_phase:
             print(f'[AMR {now:.1f}s] {self.mission.phase}: {job["id"] if job else ""} {self.mission.detail}',flush=True)

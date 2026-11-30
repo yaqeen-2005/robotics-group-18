@@ -12,6 +12,23 @@ from mission_map import SurveyGrid
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_unmapped_dock_before_eta_but_after_overdue(self):
+        jobs = [dict(id=i, status='ready', deliveries_waited=0, dropoff=(i,0),entry=1)
+                for i in (1,2)]
+        survey = SimpleNamespace(observed=lambda xy: xy[0]<5)
+        for waited,expected in ((0,2),(3,1)):
+            policy = Delivery()
+            policy.phase = 'Dispatch'
+            policy.eta = lambda job,pose,survey: job['id']*10
+            jobs[0]['deliveries_waited'] = waited
+            policy.step(0,(0,0,0),dict(output_pallets=jobs),survey,None,0,True,True)
+            self.assertEqual(policy.job['id'],expected)
+
+    def test_preview_uses_observations_and_pose(self):
+        survey = SurveyGrid(SimpleNamespace(evidence={(0,0):-1,(1,0):1,(2,0):-1},resolution=.2),[])
+        view = ''.join(survey.preview((.1,.1)))
+        self.assertIn('@#.',view)
+
     def test_frontier_estimate_accounts_for_wall_and_keeps_unknown_out_of_route(self):
         # Two surveyed rooms separated by a wall. Only the far end is unsurveyed.
         evidence = {(x,y): 1 if x==20 else -1 for x in range(40) for y in range(24)}

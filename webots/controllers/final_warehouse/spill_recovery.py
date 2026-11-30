@@ -20,6 +20,7 @@ class Checkpoint:
     body: tuple
     cargo_id: str | None
     cargo: tuple | None
+    radius: float
 
 
 def snapshot(node):
@@ -36,6 +37,9 @@ class SpillRecovery:
     def __init__(self):
         self.history = deque(maxlen=600)
         self.stalled = 0.
+        self.wet_anchor = None
+        self.wet_since = None
+        self.rescue_cargo = None
         self.pending = None
         self.epoch = 0
         self.restored_time = None
@@ -52,15 +56,26 @@ class SpillRecovery:
             if not contact and all(outside(pos, radius, s) for s in sites):
                 if not self.history or now - self.history[-1].time >= .24:
                     self.history.append(Checkpoint(now, snapshot(facility.body), cargo_id,
-                                        snapshot(facility.items[cargo_id]) if cargo_id else None))
+                                        snapshot(facility.items[cargo_id]) if cargo_id else None, radius))
             # Require actual loss of traction during a drive command, so a parked
             # robot or a single tyre brushing the edge does not trigger rescue.
             tyre_speed = abs(motion['wheel_m_s'])
             slip = tyre_speed > .07 and math.hypot(*facility.body.getVelocity()[:2]) < .72 * tyre_speed
             self.stalled = self.stalled + facility.dt if contact and slip else 0.
-            if self.stalled < .32:
+            if not contact:
+                self.wet_anchor = self.wet_since = None
+                return
+            if self.wet_anchor is None or math.dist(self.wet_anchor,pos[:2]) > .15:
+                self.wet_anchor, self.wet_since = tuple(pos[:2]), now
+            # A keepout stop can leave one wet wheel stationary indefinitely.
+            if self.stalled < .32 and not (facility.autonomous and now-self.wet_since >= 3.):
                 return
             self.pending = contact[0]['id']
+            self.rescue_cargo = cargo_id
+            if self.rescue_cargo is None and self.history:
+                previous = self.history[-1].cargo_id
+                if any(j and j.ident==previous and j.phase=='in_transit' for j in facility.dispatch.jobs):
+                    self.rescue_cargo = previous
             facility.spills.report(self.pending, True)
             facility.log('spill_rescue_requested', id=self.pending)
             facility.next_publish = now
@@ -68,15 +83,19 @@ class SpillRecovery:
         # Wait for the drive arbiter to acknowledge a stop and for the wheels to settle.
         if not motion.get('rescue_stop') or abs(motion['wheel_m_s']) > .018:
             return
+        cargo_id = self.rescue_cargo
+        if cargo_id and cargo_id not in facility.items:
+            return
         others = actors + [(xyz, r) for job, xyz, r in facility.freight() if job.ident != cargo_id]
         gates = [gate_rect(g.spec) for g in facility.gates if g.phase != 'open']
         for point in reversed(self.history):
             xy = point.body[0][:2]
-            if point.cargo_id != cargo_id or any(not outside(xy, radius, s) for s in sites):
+            clearance = max(radius, point.radius)
+            if point.cargo_id != cargo_id or any(not outside(xy, clearance, s) for s in sites):
                 continue
-            if any(math.dist(xy, p[:2]) <= radius + r + .12 for p, r in others):
+            if any(math.dist(xy, p[:2]) <= clearance + r + .12 for p, r in others):
                 continue
-            if any(rect.distance(xy) <= radius + .10 for rect in gates):
+            if any(rect.distance(xy) <= clearance + .10 for rect in gates):
                 continue
             restore(facility.body, point.body)
             if cargo_id:
@@ -86,6 +105,7 @@ class SpillRecovery:
             facility.log('spill_rescued', id=self.pending, checkpoint_s=point.time, cargo=cargo_id)
             self.history.clear()
             self.pending = None
+            self.wet_anchor = self.wet_since = self.rescue_cargo = None
             self.stalled = 0.
             facility.next_publish = now
-            return
+            return point

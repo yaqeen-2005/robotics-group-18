@@ -1,5 +1,6 @@
 """Warehouse order selection and delivery state machine. All positions are sensor estimates."""
 import math
+import random
 from dataclasses import dataclass
 
 from cargo_profiles import CARGO_PROFILES
@@ -15,6 +16,8 @@ def approach(job, pickup):
 
 def select_order(orders, estimate):
     ready = [j for j in orders if j['status']=='ready']
+    if ready and all("sequence_rank" in j for j in ready):
+        return min(ready,key=lambda j:j["sequence_rank"])
     # Three other completed deliveries is literally "more than two".
     overdue = [j for j in ready if j['deliveries_waited'] > 2]
     if overdue:
@@ -36,8 +39,8 @@ def turn(error, limit=.47):
 
 class Delivery:
     def __init__(self, mode='full'):
-        if mode not in ('fixed','geometry','full'):
-            raise ValueError('G18_COMPARISON must be fixed, geometry or full')
+        if mode not in ('fixed','geometry','uniform','full'):
+            raise ValueError('Unknown G18_COMPARISON mode')
         self.mode = mode
         self.phase = 'Manual'
         self.job = None
@@ -56,6 +59,22 @@ class Delivery:
         self.progress_pose = None
         self.progress_time = 0.
         self.progress_replanned = False
+        self.rng = random.Random(18)
+        self.detour = None
+
+    def remember_blockage(self, pose, target, radius, now, survey):
+        # Temporarily exclude a short stretch of the attempted approach. Measure
+        # along the route so a distant waypoint does not mask the destination.
+        x,y = pose[:2]
+        dx,dy = target[0]-x,target[1]-y
+        length = math.hypot(dx,dy)
+        if length < .01:
+            return
+        heading = math.atan2(dy,dx)
+        reach = max(radius+.6, min(length, 1.5))
+        while reach < length and survey.clear((x,y),(x+reach*dx/length,y+reach*dy/length),radius):
+            reach += .4
+        self.detour = ((x+reach*dx/length,y+reach*dy/length),heading,now+22.)
 
     def geometry(self, job):
         if self.mode == 'fixed':
@@ -63,6 +82,8 @@ class Delivery:
         return clearance_radius(job['deck_size_m'] if job else None)
 
     def speed_profile(self, job):
+        if self.mode == 'uniform':
+            return 'standard' if job else 'empty'
         if self.mode != 'full':
             return 'fragile'
         return LOAD_TO_MOTION[job['profile']] if job else 'empty'
@@ -77,6 +98,7 @@ class Delivery:
         self.phase, self.since, self.detail = phase, now, ''
         self.invalidate()
         self.goal = self.last_frontier = None
+        self.detour = None
         self.visited.clear()
         self.progress_pose = None
         self.aligned = False
@@ -138,6 +160,7 @@ class Delivery:
                 break
             self.path.pop(0)
         if self.path and not survey.clear(xy,self.path[0],radius):
+            self.remember_blockage(pose,self.path[0],radius,now,survey)
             self.path.clear()
             self.waiting_since = now
             self.retry_at = now + 1.8
@@ -147,7 +170,9 @@ class Delivery:
                 return Request(stop=True), False
             if self.last_frontier and math.dist(xy,self.last_frontier)<.65:
                 self.visited.append(self.last_frontier)
-            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited)
+            detour = self.detour if self.detour and now < self.detour[2] else None
+            options = dict(detour=detour, rng=self.rng) if detour else {}
+            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited, **options)
             self.frontier = not direct
             self.last_frontier = self.path[-1] if self.path and self.frontier else None
             if not self.path:
@@ -188,7 +213,7 @@ class Delivery:
             self.selection.clear()
             def cost(j):
                 self.selection[j['id']] = round(self.eta(j,pose,survey),2)
-                return self.selection[j['id']]
+                return (survey.observed(approach(j,False)), self.selection[j['id']])
             self.job = select_order(orders,cost)
             if self.job:
                 return self.phase_to('Travel to pickup',now)

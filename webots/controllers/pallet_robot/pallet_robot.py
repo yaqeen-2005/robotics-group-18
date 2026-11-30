@@ -115,7 +115,8 @@ command = (0.0, 0.0)
 dock_target = None
 dock_camera = None
 dock_deadline = 0.
-print('Final warehouse: from a clear approach stop, K docks at P03; L docks at D01. Space cancels.')
+manual_pickup = 'P01' if Path(robot.getWorldPath()).stem.startswith(('demo_', 'compact_')) else 'P03'
+print(f'From a clear stationary approach, K docks at {manual_pickup}; L docks at D01. Space cancels.')
 held = set()
 lift_jogging = False
 print('Click the 3D view. Hold W/S: forward/reverse, A/D: turn. Space: stop.')
@@ -162,7 +163,7 @@ while robot.step(step_ms) != -1:
             command = (0.,0.)
         dock_target = None
     if stopped_for >= .4 and not keys & manual_keys and not (mission_runtime and mission_runtime.active):
-        for key, station in [('K','P03'),('L','D01')]:
+        for key, station in [('K',manual_pickup),('L','D01')]:
             if ord(key) in pressed:
                 dock_target = station
                 dock_deadline = now + 60.

@@ -6,6 +6,10 @@ Open [worlds/final_warehouse.wbt](worlds/final_warehouse.wbt) in Webots R2025a, 
 
 ## Run an autonomous delivery
 
+The [demonstration and observer guide](DEMONSTRATIONS.md) lists the smaller worlds, staged workloads and measurements.
+
+For controlled comparisons and catalogue coverage, see the [two-world evaluation guide](EVALUATION.md).
+
 On Windows, run these commands from the repository root with the Python interpreter used by Webots. The controller finds the project environment in `.venv`.
 
 ```powershell
@@ -20,6 +24,27 @@ The robot starts with its parking pose and station coordinates. Its front and re
 For a reproducible Webots trial, run `python webots/tools/smoke_autonomy.py --seed 18000 --spill`. The observer checks delivery, return to parking and spill recovery. Results go under `.runtime/mission-*/trial.json`. Use the same seed with `--mode fixed`, `--mode geometry` and `--mode full` for matched comparisons. The ROS 2 Jazzy entry point after building and sourcing the workspace is `ros2 launch g18_nav2 final_mission.launch.py`.
 
 ## First delivery
+
+During dispatch, a ready order that has waited through three completed deliveries
+takes precedence. Otherwise the robot prioritises a destination whose dock
+approach is still unmapped, then compares estimated pickup and delivery time
+within that group. This is intended to accelerate learning of the warehouse.
+Once the available destinations have mapped approaches, ETA decides again.
+
+The north-up onboard map below the order display refreshes every two simulation
+seconds during autonomy. Blank space is unknown, dots are observed free space,
+hashes mark observed obstacles and `@` marks the estimated robot position.
+Nearby cells are combined as the map grows. The display uses the robot's
+observations and estimate. The hall viewpoint is the operator's camera. The
+robot's elevated docking camera reads station markers and its forward camera
+supplies person detection.
+
+After a blocked approach the planner briefly avoids that section, tries an
+observed detour and, when exploration is needed, samples nearby competitive
+frontiers with a bias towards the previous direction of travel. A stationary
+autonomous robot with a wet wheel can also request spill recovery after three
+simulation seconds. Recovery waits for a stopped drive and a clear matching dry
+checkpoint, and restores the recorded poses of the robot and its carried pallet.
 
 ### Camera-guided final approach (local prototype)
 

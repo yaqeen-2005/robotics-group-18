@@ -11,24 +11,32 @@ from controller import Supervisor
 from layout import CFG, EMPTY_RADIUS, GATE_COIL, PERSON_RADIUS, PROFILES, ROOT, SEAT_Z, SLATS, SLAT_HEIGHT, TRUCK_RADIUS, camera_view, gates
 from operations import Dispatch, Gate, Spills
 from traffic import make_traffic
-from layout import wet_tyres
+from layout import wet_tyres, use_compact_layout, DEMONSTRATIONS
+from pathlib import Path
 from spill_recovery import SpillRecovery
 
 sys.path.insert(0, str(ROOT/'tools'))
 from build_integration_world import load_node
 
-LANE_COLORS = ((.13,.91,.78), (1.,.65,.17), (.83,.51,.98))
-LANE_INK = (0x65FFE3, 0xFFD073, 0xE0ADFF)
+LANE_COLORS = ((.13,.91,.78), (1.,.65,.17), (.83,.51,.98),(.48,.72,1.),(.95,.48,.55))
+LANE_INK = (0x65FFE3, 0xFFD073, 0xE0ADFF,0x82B6FF,0xFE909C)
 
 
 class Facility:
     def __init__(self, sim):
+        world = Path(sim.getWorldPath()).stem
+        if world in DEMONSTRATIONS or world=="compact_control":
+            use_compact_layout(world)
         self.sim, self.now = sim, 0.
         self.step_ms = int(sim.getBasicTimeStep()) * 4
         self.dt = self.step_ms / 1000
         choice = os.environ.get('G18_WAREHOUSE_SEED') or CFG['seed']
         self.seed = secrets.randbits(32) if choice is None or str(choice).lower()=='random' else int(choice)
         self.spills, self.dispatch = Spills(self.seed + 11), Dispatch(self.seed + 19)
+        if CFG.get("reported") or CFG.get("wet"):
+            self.spills.present.add("spill_1")
+            if CFG.get("reported"):
+                self.spills.report("spill_1",True)
         self.gates = [Gate(spec, self.seed + 100 + index) for index,spec in enumerate(gates())]
         self.trucks, self.people = make_traffic(self.seed)
         self.nodes, self.fields, self.last = {}, {}, {}
@@ -60,7 +68,7 @@ class Facility:
         self.truth = csv.writer(self.truth_file); self.truth.writerow(['time_s','id','x_m','y_m','z_m','yaw_rad'])
         (self.out/'run.json').write_text(json.dumps({'seed':self.seed,'scenario':CFG,'profiles':PROFILES},indent=2),encoding='utf-8')
         self.log('start', seed=self.seed)
-        print(f'[Meridian] Seed {self.seed}. 1/2/3: focus lane, V: camera, I: inspect next spill, H: toggle its report. Logs: {self.out}',flush=True)
+        print(f'[Meridian] Seed {self.seed}. 1-{len(self.dispatch.jobs)}: focus lane, V: camera, I: inspect next spill, H: toggle its report. Logs: {self.out}',flush=True)
 
     def node(self, ident):
         if ident not in self.nodes:
@@ -92,6 +100,13 @@ class Facility:
                 raise ValueError('Invalid wheel speed')
             self.motion = dict(received_at=self.now, wheel_m_s=speed, rescue_stop=data.get('rescue_stop') is True)
             summary = str(data.get('mission', 'Manual control'))[:120]
+            preview = data.get('map_preview')
+            if isinstance(preview,list) and len(preview)==14 and all(isinstance(row,str) and len(row)==36 for row in preview):
+                self.label(10,'ONBOARD MAP   @ robot   # obstacle   . free',.411,0x97FFE7,.032)
+                for i,row in enumerate(preview):
+                    y = .449+.016*i
+                    self.sim.setLabel(80+i,row,.013,y+.001,.033,0x102028,0,'Courier New')
+                    self.sim.setLabel(65+i,row,.012,y,.033,0xCAFFF1,0,'Courier New')
             if summary != self.mission:
                 self.log('mission', state=summary)
                 self.mission = summary
@@ -124,10 +139,10 @@ class Facility:
             self.set_mode(not self.autonomous)
         if keys.intersection(map(ord, ' WASDUJ')):
             self.set_mode(False)
-        for index in range(3):
+        for index in range(len(self.dispatch.jobs)):
             if ord('1')+index in pressed: self.focus=index; self.next_camera=0
         if ord('V') in pressed: self.camera=(self.camera+1)%4; self.next_camera=0; self.set_camera()
-        if ord('I') in pressed:
+        if ord('I') in pressed and self.spills.present:
             active=sorted(self.spills.present)
             self.inspector=active[(active.index(self.inspector)+1)%len(active)] if self.inspector in active else active[0]
         if ord('H') in pressed and self.inspector in self.spills.present and self.inspector not in self.spills.cleaning:
@@ -177,7 +192,12 @@ class Facility:
             y=feed['lanes_y'][lane]
             if job is None:
                 job=self.dispatch.allocate(lane,self.now,clear((feed['source_x'],y),.95,.92))
-                if job: self.insert(job,False); self.log('order_spawned',**job.public())
+                if job:
+                    staged = bool(CFG.get('sequence'))
+                    if staged:
+                        job.x,job.phase,job.ready_after = job.pickup[0],'ready',self.dispatch.deliveries
+                    self.insert(job,staged)
+                    self.log('order_spawned',**job.public())
                 continue
             node=self.items[job.ident]; old=job.phase
             if old=='feeding':
@@ -202,6 +222,9 @@ class Facility:
                 if job.phase in ('in_transit','delivered'):
                     self.focus=job.lane; self.next_camera=0
                     pickup=job.phase=='in_transit'
+                    if pickup and job.serial==CFG.get('close_on_pickup'):
+                        self.gates[0].policy=dict(self.gates[0].policy,close_chance=1.,open_chance=0.)
+                        self.log('trial_gate_requested',order=job.ident)
                     title=f'PARCEL #{job.serial:03} '+('PICKED UP' if pickup else 'DELIVERED')
                     detail=('Take to ' if pickup else 'Received at ')+job.dock['id']+' / '+job.dock['name']
                     self.banner=(title,detail,LANE_INK[job.lane],self.now+4.)
@@ -266,7 +289,7 @@ class Facility:
             phrase={'feeding':'on rollers','ready':'ready to lift','in_transit':'deliver here','delivered':'received'}
             text=(f'{mark} P{lane+1:02}   #{job.serial:03}  {job.profile.upper()}  >  {job.dock["id"]} {job.dock["name"]}   |   {phrase[job.phase]}'
                   if job else f'{mark} P{lane+1:02}   Awaiting next pallet')
-            self.label(lane+1,text,.083+lane*.050,0xFFFFFF if on_board else LANE_INK[lane],.059 if on_board else .051)
+            self.label(40+lane,text,.083+lane*min(.050,.15/len(self.dispatch.jobs)),0xFFFFFF if on_board else LANE_INK[lane],.041 if len(self.dispatch.jobs)>3 else .051)
             self.beacon(f'P{lane+1:02}',LANE_COLORS[lane] if job else (.18,.31,.34),
                         (1. if job and job.phase in ('ready','feeding') and self.focus==lane else .66) if job else 0.)
             signal=(.13,.87,.45) if job and job.phase=='ready' else ((.98,.52,.12) if job and job.phase=='feeding' else (.12,.28,.30))
@@ -274,7 +297,7 @@ class Facility:
         if self.inspector in self.spills.present:
             note=(f'{self.inspector}: cleaning in progress' if self.inspector in self.spills.cleaning else
                   f'{self.inspector}: '+('reported' if self.inspector in self.spills.reported else 'not reported')+'   [H] toggle')
-        else: note='[1-3] lane    [V] camera    [I] inspect spill'
+        else: note=f'[1-{len(self.dispatch.jobs)}] lane    [V] camera' + ('    [I] inspect spill' if self.spills.sites else '')
         self.label(4,note,.242,0xEEF0CC,.039)
         self.label(7,'[  Pause autonomy  ]' if self.autonomous else '[  Start autonomous mode  ]',.295,0x65FFE3,.054)
         self.label(8,self.mission,.358,0xFFFFFF,.039)
@@ -283,8 +306,8 @@ class Facility:
         self.label(5,title,.442,0xFFFFFF,.109,.365)
         self.label(6,detail,.534,ink,.073,.378)
         for dock in CFG['docks']:
-            job=next((j for j in self.dispatch.jobs if j and j.dock['id']==dock['id']),None)
-            color=LANE_COLORS[job.lane] if job else (.18,.31,.34)
+            job=carried if carried and carried.dock==dock else next((j for j in self.dispatch.jobs if j and j.dock==dock),None)
+            color=LANE_COLORS[carried.lane if carried and carried.dock==dock else job.lane] if job else (.18,.31,.34)
             factor=(1. if job is carried or (not carried and job.lane==self.focus) else .46) if job else 0.
             self.beacon(dock['id'],color,factor)
 
@@ -323,7 +346,10 @@ class Facility:
             elif (abs(xyz[2] - SEAT_Z) < .026 and math.dist(xyz[:2], job.dock['at']) < .22
                   and pallet.getOrientation()[8] > .993 and math.hypot(*pallet.getVelocity()[:3]) < .055):
                 seated = job.ident
-        self.recovery.update(self, pos, radius, actors, carried)
+        restored = self.recovery.update(self, pos, radius, actors, carried)
+        if restored:
+            carried, seated = restored.cargo_id, None
+            pos = self.body.getPosition()
         if any(wet) and self.motion:
             # Viscous drag models a sticky spill. The wheel encoders continue
             # turning on the low-friction contact while chassis progress stalls.

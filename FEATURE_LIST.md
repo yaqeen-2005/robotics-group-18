@@ -8,6 +8,12 @@ This file records the features implemented by each group member. It can be used 
 
 ## Thomas Morris:
 
+- Built a 48 m by 36 m version of Meridian for shorter integrated demonstrations. It uses the production robot and dispatch controller with three pickup lanes, three receiving docks, pedestrians, two stock forklifts, spills and timed shutters.
+- Designed five dedicated Webots worlds to isolate cargo clearance, dynamic traffic avoidance, cargo-dependent handling, rerouting after gate closure and loaded spill recovery. Staged all five pallet profiles in a fixed order for the clearance, traffic and handling experiments. In the gate experiment, the second pickup closes the shortcut so both deliveries can be compared using the same load, pickup and destination.
+- Built a trial runner and observer to record which opening the robot crossed, which order reached the dock, robot and pallet contacts, and speed, turning and acceleration by order. Wrote the [demonstration guide](webots/DEMONSTRATIONS.md) with the feature-to-world table, launch commands and pass conditions. Retained a separate control layout to test safe stopping when both routes are closed.
+- Used the warehouse event log to identify a wet-wheel stop that could leave the robot waiting indefinitely. Updated assisted recovery to restore the robot and its carried pallet to a matching dry checkpoint. Added temporary avoidance of blocked approaches, dispatch priority for unmapped destinations after overdue orders, and a live preview of the robot’s onboard map.
+- Checked the generated worlds and clearance openings against the planner. Short Webots runs confirmed that all five staged pallets appeared ready, the robot selected the first order, and the mini warehouse started dispatching and exploring. Full delivery sequences in the dedicated worlds still need end-to-end evaluation.
+
 - Tested the 18 kg wide pallet on the P01 to D06 route. Moved the cross-dock stand clear of the reserve doorway and added side-facing distance sensors after the contact log identified a pallet corner brushing a chair during a turn. Added camera markers for the return to parking. The completed delivery and return covered 156.45 m with zero recorded robot or pallet contacts.
 
 - Connected the final warehouse to the ROS 2 delivery launch and tested the physical P03 to D01 delivery and return using SLAM Toolbox and Nav2. Added trial measurements for robot and pallet contacts, travel distance, encoder acceleration and localisation error against the simulator trace.

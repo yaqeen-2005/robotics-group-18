@@ -1,5 +1,7 @@
 # Cargo Aware Autonomous Pallet Transport Robot
 
+See the [feature-to-world table and observer guide](webots/DEMONSTRATIONS.md) for the mini warehouse, the five staged demonstrations and their evaluation commands.
+
 Group 18: Peifeng Xu, Sirui Meng, Thomas Morris, Yaqeen Bharoochi, Yi Gu.
 
 The active simulation is now **Webots R2025a with a native Python controller**.

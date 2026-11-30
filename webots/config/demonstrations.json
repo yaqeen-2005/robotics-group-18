@@ -1,0 +1,686 @@
+{
+  "compact_evaluation": {
+    "title": "Meridian training hall",
+    "hall": [
+      48,
+      36
+    ],
+    "lanes_y": [
+      -13,
+      -9,
+      -5
+    ],
+    "feed_x": -20.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          -18,
+          10
+        ],
+        "entry": 1
+      },
+      {
+        "id": "D02",
+        "name": "Quality",
+        "at": [
+          1,
+          14
+        ],
+        "entry": -1
+      },
+      {
+        "id": "D03",
+        "name": "Pack north",
+        "at": [
+          3,
+          -13
+        ],
+        "entry": -1
+      }
+    ],
+    "parking": [
+      -15,
+      -2
+    ],
+    "crossings": [
+      {
+        "id": "WEST",
+        "x": -16,
+        "w": 3.3,
+        "mode": "open"
+      },
+      {
+        "id": "LIGHT",
+        "x": -8,
+        "w": 2.06,
+        "mode": "open"
+      },
+      {
+        "id": "G02",
+        "x": 0,
+        "w": 4,
+        "mode": "timed"
+      },
+      {
+        "id": "G03",
+        "x": 13,
+        "w": 6,
+        "mode": "timed"
+      }
+    ],
+    "gate_policy": {
+      "min_open_s": 28,
+      "min_closed_s": 14,
+      "tick_s": 6,
+      "close_chance": 0.33,
+      "open_chance": 0.46,
+      "travel_s": 2.4,
+      "sensor_m": 3.4,
+      "clear_hold_s": 3
+    },
+    "spill_policy": {
+      "min": 1,
+      "max": 3,
+      "tick_s": 12,
+      "add_chance": 0.5,
+      "cleanup_chance": 0.37,
+      "report_chance": 0.21,
+      "fade_s": 3
+    },
+    "spills": [
+      {
+        "id": "spill_1",
+        "center": [
+          -11,
+          -6
+        ],
+        "size": [
+          2.6,
+          2.2
+        ]
+      },
+      {
+        "id": "spill_2",
+        "center": [
+          -4,
+          6
+        ],
+        "size": [
+          2.6,
+          2.2
+        ]
+      },
+      {
+        "id": "spill_3",
+        "center": [
+          2,
+          -4
+        ],
+        "size": [
+          2.6,
+          2.2
+        ]
+      },
+      {
+        "id": "spill_4",
+        "center": [
+          7,
+          10
+        ],
+        "size": [
+          2.6,
+          2.2
+        ]
+      },
+      {
+        "id": "spill_5",
+        "center": [
+          -13,
+          13
+        ],
+        "size": [
+          2.6,
+          2.2
+        ]
+      }
+    ],
+    "people": [
+      {
+        "id": "WRK_1",
+        "start": [
+          -6,
+          4
+        ],
+        "zone": [
+          -12,
+          1,
+          0,
+          7
+        ],
+        "speed": 0.75
+      },
+      {
+        "id": "WRK_2",
+        "start": [
+          0,
+          -9
+        ],
+        "zone": [
+          -6,
+          -12,
+          6,
+          -6
+        ],
+        "speed": 0.79
+      },
+      {
+        "id": "WRK_3",
+        "start": [
+          10,
+          6
+        ],
+        "zone": [
+          6,
+          3,
+          14,
+          8
+        ],
+        "speed": 0.83
+      },
+      {
+        "id": "WRK_4",
+        "start": [
+          12,
+          -7
+        ],
+        "zone": [
+          8,
+          -12,
+          15,
+          -3
+        ],
+        "speed": 0.87
+      }
+    ],
+    "trucks": [
+      {
+        "id": "FLT_N",
+        "dock_x": 19,
+        "ends": [
+          5,
+          13
+        ],
+        "aisles": [
+          11,
+          14
+        ],
+        "speed": 0.88,
+        "sector": [
+          10,
+          21,
+          4,
+          14
+        ]
+      },
+      {
+        "id": "FLT_S",
+        "dock_x": 19,
+        "ends": [
+          -14,
+          -5
+        ],
+        "aisles": [
+          10,
+          14
+        ],
+        "speed": 0.88,
+        "sector": [
+          9,
+          21,
+          -15,
+          -4
+        ]
+      }
+    ],
+    "furniture": [
+      [
+        "R01",
+        "rack",
+        -7,
+        11,
+        5,
+        1.5,
+        3
+      ],
+      [
+        "R02",
+        "rack",
+        1,
+        -8,
+        4,
+        1.4,
+        3
+      ],
+      [
+        "C01",
+        "column",
+        6,
+        6,
+        0.66,
+        0.66,
+        4
+      ],
+      [
+        "S01",
+        "island",
+        -5,
+        -15,
+        3,
+        1.2,
+        2
+      ],
+      [
+        "WS01",
+        "bench",
+        4,
+        16.6,
+        2.75,
+        1.1,
+        1.52
+      ],
+      [
+        "WS01_seat",
+        "chair",
+        4.5,
+        15.5,
+        0.57,
+        0.62,
+        0.91
+      ]
+    ],
+    "partitions": [
+      {
+        "id": "office",
+        "axis": "y",
+        "at": 6,
+        "span": [
+          10,
+          18
+        ]
+      }
+    ]
+  },
+  "demo_clearance": {
+    "title": "Cargo clearance laboratory",
+    "hall": [
+      32,
+      42
+    ],
+    "lanes_y": [
+      -18,
+      -14.5,
+      -11,
+      -7.5,
+      -4
+    ],
+    "feed_x": -12.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          -12,
+          5.5
+        ],
+        "entry": 1
+      }
+    ],
+    "parking": [
+      -8,
+      -3
+    ],
+    "crossings": [
+      {
+        "id": "STANDARD",
+        "x": -7.92,
+        "w": 2.16,
+        "mode": "open"
+      },
+      {
+        "id": "BULK",
+        "x": -2.96,
+        "w": 2.54,
+        "mode": "open"
+      },
+      {
+        "id": "RESERVE",
+        "x": 5.04,
+        "w": 3.2,
+        "mode": "open"
+      }
+    ],
+    "sequence": [
+      "standard",
+      "heavy",
+      "fragile",
+      "wide",
+      "long"
+    ]
+  },
+  "demo_traffic": {
+    "title": "Dynamic traffic crossing",
+    "hall": [
+      40,
+      26
+    ],
+    "lanes_y": [
+      -8,
+      -4,
+      0,
+      4,
+      8
+    ],
+    "feed_x": -16.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          16,
+          0
+        ],
+        "entry": -1
+      }
+    ],
+    "parking": [
+      -11,
+      -10
+    ],
+    "crossings": [],
+    "sequence": [
+      "standard",
+      "heavy",
+      "fragile",
+      "wide",
+      "long"
+    ],
+    "people": [
+      {
+        "id": "WRK_1",
+        "start": [
+          -5,
+          -5
+        ],
+        "zone": [
+          -8,
+          -9,
+          -2,
+          8
+        ],
+        "speed": 0.75
+      },
+      {
+        "id": "WRK_2",
+        "start": [
+          0,
+          3
+        ],
+        "zone": [
+          -2,
+          -5,
+          4,
+          8
+        ],
+        "speed": 0.79
+      },
+      {
+        "id": "WRK_3",
+        "start": [
+          6,
+          -3
+        ],
+        "zone": [
+          3,
+          -7,
+          9,
+          5
+        ],
+        "speed": 0.83
+      },
+      {
+        "id": "WRK_4",
+        "start": [
+          8,
+          7
+        ],
+        "zone": [
+          4,
+          3,
+          12,
+          10
+        ],
+        "speed": 0.87
+      },
+      {
+        "id": "WRK_5",
+        "start": [
+          -4,
+          7
+        ],
+        "zone": [
+          -8,
+          4,
+          1,
+          10
+        ],
+        "speed": 0.91
+      }
+    ],
+    "trucks": [
+      {
+        "id": "FLT_S",
+        "dock_x": 9,
+        "ends": [
+          -9,
+          9
+        ],
+        "aisles": [
+          1,
+          4
+        ],
+        "speed": 0.88,
+        "sector": [
+          0,
+          11,
+          -10,
+          10
+        ]
+      }
+    ],
+    "spills": [
+      {
+        "id": "spill_1",
+        "center": [
+          -4,
+          0
+        ],
+        "size": [
+          3,
+          3
+        ]
+      }
+    ],
+    "reported": true
+  },
+  "demo_handling": {
+    "title": "Cargo handling slalom",
+    "hall": [
+      42,
+      26
+    ],
+    "lanes_y": [
+      -8,
+      -4,
+      0,
+      4,
+      8
+    ],
+    "feed_x": -17.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          17,
+          0
+        ],
+        "entry": -1
+      }
+    ],
+    "parking": [
+      -12,
+      -10
+    ],
+    "crossings": [],
+    "sequence": [
+      "standard",
+      "heavy",
+      "fragile",
+      "wide",
+      "long"
+    ],
+    "partitions": [
+      {
+        "id": "turn_a",
+        "axis": "y",
+        "at": -5,
+        "span": [
+          -13,
+          5
+        ]
+      },
+      {
+        "id": "turn_b",
+        "axis": "y",
+        "at": 3,
+        "span": [
+          -4,
+          13
+        ]
+      },
+      {
+        "id": "turn_c",
+        "axis": "y",
+        "at": 10,
+        "span": [
+          -13,
+          4
+        ]
+      }
+    ]
+  },
+  "demo_gate": {
+    "title": "Second delivery gate diversion",
+    "hall": [
+      24,
+      18
+    ],
+    "lanes_y": [
+      -5.4
+    ],
+    "feed_x": -8.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          -7,
+          6.2
+        ],
+        "entry": 1
+      }
+    ],
+    "parking": [
+      -3.9,
+      -3
+    ],
+    "crossings": [
+      {
+        "id": "G02",
+        "x": -3.9,
+        "w": 3,
+        "mode": "timed"
+      },
+      {
+        "id": "BYPASS",
+        "x": 5.4,
+        "w": 4.4,
+        "mode": "open"
+      }
+    ],
+    "sequence": [
+      "standard",
+      "standard"
+    ],
+    "close_on_pickup": 2
+  },
+  "demo_spill": {
+    "title": "Unreported spill diversion",
+    "hall": [
+      24,
+      18
+    ],
+    "lanes_y": [
+      -5.4
+    ],
+    "feed_x": -8.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          -7,
+          6.2
+        ],
+        "entry": 1
+      }
+    ],
+    "parking": [
+      -3.9,
+      -3
+    ],
+    "crossings": [
+      {
+        "id": "NEAR",
+        "x": -3.9,
+        "w": 3,
+        "mode": "open"
+      },
+      {
+        "id": "FAR",
+        "x": 5.4,
+        "w": 4.4,
+        "mode": "open"
+      }
+    ],
+    "sequence": [
+      "standard"
+    ],
+    "spills": [
+      {
+        "id": "spill_1",
+        "center": [
+          -3.9,
+          0
+        ],
+        "size": [
+          3.6,
+          2.1
+        ]
+      }
+    ],
+    "wet": true
+  }
+}
