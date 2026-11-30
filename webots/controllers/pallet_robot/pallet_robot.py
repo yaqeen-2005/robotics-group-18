@@ -7,6 +7,11 @@ from odometry import WheelOdometry
 from odometry_visualiser import OdometryVisualiser
 import matplotlib.pyplot as plt
 from sensor_interface import SensorInterface
+from motion_controller import MotionController
+from cargo_profiles import CARGO_PROFILES
+from pathlib import Path
+from cargo_motion_gate import CargoMotionGate
+from warehouse_cargo import WarehouseCargoState
 
 
 robot = Robot()
@@ -29,6 +34,8 @@ for sensor in encoders + [lift_sensor]:
     sensor.enable(step_ms)
 lift.setVelocity(0.25)
 lift.setPosition(0)
+lift.enableForceFeedback(step_ms)
+
 lift_stages = [robot.getDevice('lift_stage1_motor'), robot.getDevice('lift_stage2_motor')]
 for stage in lift_stages:
     stage.setPosition(0)
@@ -39,6 +46,35 @@ TRACK = 0.82
 odom_track = 0.911
 odometry = WheelOdometry(RADIUS,odom_track)
 odometry_visualiser = OdometryVisualiser()
+motion = MotionController("empty")
+# Automatic cargo control
+automatic_cargo = (
+    Path(robot.getWorldPath()).name == "final_warehouse.wbt"
+)
+
+cargo_gate = CargoMotionGate(motion)
+warehouse_cargo = WarehouseCargoState()
+
+warehouse_rx = (
+    robot.getDevice("warehouse_events")
+    if automatic_cargo else None
+)
+
+if warehouse_rx is not None:
+    warehouse_rx.enable(step_ms)
+
+last_cargo_report = None
+cargo_status = None
+cargo_reason = "Awaiting warehouse information"
+warehouse_status = None
+warehouse_replies = []
+
+profile_keys = {
+    ord("Z"): "empty",
+    ord("X"): "standard",
+    ord("C"): "wide",
+    ord("Q"): "fragile"
+}
 
 sensors = SensorInterface(
     lidar.resolution,
@@ -62,10 +98,23 @@ print('Show LiDAR Visualisation: P.')
 print("Print Wheel Odometry: O.")
 print("Show Odometry Trajectory: T.")
 print("Print SLAM Sensor Frame: K.")
+print("Cargo profiles: Z - Empty, X - Standard, C - Wide, Q - Fragile.")
+print("Print Motion Controller Data: M.")
 print('Manual prototype: no attachment, obstacle stop or autonomous controller is active.')
+if automatic_cargo:
+    print("Automatic cargo switching enabled.")
+    print("Manual cargo selection disabled in this warehouse.")
+else:
+    print("Manual cargo switching enabled.")
 
 while robot.step(step_ms) != -1:
     now = robot.getTime()
+    if automatic_cargo:
+        warehouse_replies = warehouse_cargo.poll(
+            warehouse_rx, now
+        )
+        warehouse_status = warehouse_cargo.last_status
+    
     scan = lidar.get_scan()
     angles = [s.getValue() for s in encoders]
     odom_updated = odometry.update(angles[0], angles[1], now)
@@ -106,7 +155,9 @@ while robot.step(step_ms) != -1:
     lift_direction = (ord('U') in keys) - (ord('J') in keys)
     jog_allowed = (lift_direction != 0 and ord(' ') not in keys
                    and stopped_for >= 0.4 and command == (0.0, 0.0)
-                   and math.isfinite(position))
+                   and math.isfinite(position)
+                   and motion.command == (0.0,0.0)
+                   )
     if jog_allowed:
         lift_target = 0.60 if lift_direction > 0 else 0.0
         lift.setPosition(lift_target)
@@ -123,7 +174,72 @@ while robot.step(step_ms) != -1:
     if moving_lift:
         command = (0.0, 0.0)
         last_drive_time = -1.0
-    v, yaw = command
+    if not automatic_cargo:
+        for key, profile in profile_keys.items():
+            if key in pressed:
+                if (
+                    stopped_for >= 0.4
+                    and command == (0.0, 0.0)
+                    and motion.command == (0.0, 0.0)
+                    and not moving_lift
+                    and not any(ord(k) in keys for k in "WSADUJ")
+                ):
+                    motion.set_profile(profile)
+                    print(f"Cargo profile: {profile.upper()}")
+                else:
+                    print("Stop the robot before changing cargo profile.")
+
+        if ord(' ') in keys or moving_lift or not valid:
+            v, yaw = motion.stop()
+            command = (0.0, 0.0)
+            last_drive_time = -1.0
+        else:
+            v, yaw = motion.update(command[0], command[1], dt)
+    else:
+        if any(key in pressed for key in profile_keys):
+            print("Manual cargo selection disabled in final warehouse.")
+
+        cargo_status, cargo_reason = warehouse_cargo.load(
+            now, position
+        )
+
+        safety_stop = (
+            ord(' ') in keys or moving_lift or not valid
+        )
+
+        v, yaw = cargo_gate.update(
+            command[0],
+            command[1],
+            dt,
+            confirmed_load=cargo_status,
+            stationary=stopped_for >= 0.4,
+            lift_moving=moving_lift,
+            safety_stop=safety_stop
+        )
+
+        if safety_stop or cargo_gate.active_load is None:
+            command = (0.0, 0.0)
+            last_drive_time = -1.0
+
+        report = (
+            cargo_status,
+            cargo_gate.active_load,
+            cargo_reason,
+            warehouse_cargo.order_id
+        )
+
+        if report != last_cargo_report:
+            if cargo_gate.active_load is not None:
+                print(
+                    f"AUTO cargo: {cargo_gate.active_load.upper()}"
+                    f" -> {motion.profile_name.upper()}"
+                )
+            else:
+                print(f"AUTO cargo: waiting/stopped ({cargo_reason})")
+
+            last_cargo_report = report
+
+    
     left.setVelocity((v-yaw*TRACK/2)/RADIUS)
     right.setVelocity((v+yaw*TRACK/2)/RADIUS)
     if ord('R') in pressed:
@@ -182,4 +298,26 @@ while robot.step(step_ms) != -1:
         print(f"Pose: {sensor_frame.odom_pose}")
         print(f"Velocity: {sensor_frame.velocity}")
         print(f"LiDAR offset: {sensor_frame.lidar_offset_m}")
-    
+    if ord('M') in pressed:
+        profile = CARGO_PROFILES[motion.profile_name]
+        cmd_v, cmd_w = motion.command
+        actual_v, actual_w = odometry.get_velocity()
+
+        print("----- Cargo Motion Control -----")
+        if automatic_cargo:
+            print("Cargo source: Warehouse dispatch")
+            print(f"Order: {warehouse_cargo.order_id}")
+            print(f"Reported cargo: {cargo_status}")
+            print(f"Active cargo: {cargo_gate.active_load}")
+            print(f"Cargo state: {cargo_reason}")
+
+        print(f"Profile: {motion.profile_name.upper()}")
+        print(f"Speed limit: {profile.max_speed:.3f} m/s")
+        print(f"Acceleration limit: {profile.max_acceleration:.3f} m/s²")
+        print(f"Deceleration limit: {profile.max_deceleration:.3f} m/s²")
+        print(f"Turning limit: {profile.max_turn_speed:.3f} rad/s")
+        print(f"Angular acceleration limit: {profile.max_angular_acceleration:.3f} rad/s²")
+        print(f"Commanded speed: {cmd_v:.3f} m/s")
+        print(f"Commanded turning: {cmd_w:.3f} rad/s")
+        print(f"Measured speed: {actual_v:.3f} m/s")
+        print(f"Measured turning: {actual_w:.3f} rad/s")
