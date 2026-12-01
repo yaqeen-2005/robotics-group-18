@@ -97,7 +97,7 @@ while sim.step(facility.step_ms) != -1:
         if (last_y<0) != (robot_xy[1]<0):
             aperture = min(CFG['crossings'],key=lambda g:abs(g['x']-robot_xy[0]))
             job = next((j for j in facility.dispatch.jobs if j and j.phase=='in_transit'),None)
-            demo_crossings.append(dict(time=facility.now,opening=aperture['id'],order=job.ident if job else None,
+            demo_crossings.append(dict(time=facility.now,opening=aperture['id'],mission=facility.mission,order=job.ident if job else None,
                                        profile=job.profile if job else 'empty',northbound=robot_xy[1]>0))
         last_y = robot_xy[1]
     if case:

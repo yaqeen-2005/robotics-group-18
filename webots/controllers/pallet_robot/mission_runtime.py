@@ -15,7 +15,7 @@ from delivery import Delivery, Request
 from docking import station_offset
 from mission_map import SurveyGrid, TrackedMap
 from mission_perception import EncounterMap
-from side_ranges import SideRangeArray
+from side_ranges import SideRangeArray, seam_beams
 
 
 class MissionRuntime:
@@ -28,6 +28,16 @@ class MissionRuntime:
         self.rear.enable(step*2)
         self.sides = [SideRangeArray(robot, side, step*2) for side in ('left','right')]
         self.front = front
+        self.seam_sensors = []
+        for prefix,sensor in [('front',front),('rear',self.rear)]:
+            rays = []
+            for index,name,_ in seam_beams(prefix,sensor.getHorizontalResolution(),0.):
+                ray = robot.getDevice(name)
+                if ray is not None:
+                    ray.enable(step*2)
+                    rays.append((index,ray))
+            self.seam_sensors.append(rays)
+        self.geometry_trial = Path(robot.getWorldPath()).stem=='demo_clearance'
         self.navigation = navigation
         self.camera = robot.getDevice('dock_camera')
         self.camera.enable(step*4)
@@ -210,12 +220,21 @@ class MissionRuntime:
                 self.mapper.pose = estimate
         if self.pose_lost:
             self.mission.fail('Recovery estimate unavailable; relocalisation required',now)
-        scans = (frame.ranges_m,self.rear.getRangeImage(),*(s.getRangeImage() for s in self.sides))
+        # The panoramic render can produce a close ghost at a projection join.
+        # Measure those same bearings against physical geometry, including thin obstacles.
+        axial = [list(frame.ranges_m),self.rear.getRangeImage()]
+        for scan,rays in zip(axial,self.seam_sensors):
+            for index,ray in rays:
+                reading = ray.getValue()
+                if math.isfinite(reading) and reading>=0.:
+                    scan[index] = reading
+        scans = (*axial,*(s.getRangeImage() for s in self.sides))
         changed = False
         if not pending and not self.pose_lost and any(math.isfinite(r) for scan in scans for r in scan):
             changed = self.mapper.observe(now,scans)
         if changed and active:
-            self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None)
+            self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None,
+                               front_ranges=scans[0])
         reports = tuple(site['id'] for site in p['reported_spills'])
         if reports != self.last_spills:
             # Recheck the next segment on the updated grid. A report on the
@@ -223,7 +242,9 @@ class MissionRuntime:
             self.next_grid = 0.
             self.last_spills = reports
         if active and self.mapper.frames and now>=self.next_grid:
-            self.survey = SurveyGrid(self.mapper.grid,p['reported_spills'],self.risks)
+            # The static clearance experiment compares length at a fixed minimum
+            # clearance. Other worlds also price anticipated traffic and blockage.
+            self.survey = SurveyGrid(self.mapper.grid,p['reported_spills'],None if self.geometry_trial else self.risks)
             self.next_grid = now+.70
         cargo = next((j for j in p['output_pallets'] if j['id']==p['carried_order']),None)
         load = cargo['profile'] if cargo else 'empty'

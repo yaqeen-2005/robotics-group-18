@@ -120,6 +120,14 @@ DistanceSensor { name "right_range_21" translation 0 -0.48 .13 rotation 0 0 1 -2
 DistanceSensor { name "right_range_22" translation 0 -0.48 .13 rotation 0 0 1 -2.827433388230814 lookupTable [ 0 0 0, 3.0 3.0 0 ] }
 DistanceSensor { name "right_range_23" translation 0 -0.48 .13 rotation 0 0 1 -2.9530970943744053 lookupTable [ 0 0 0, 3.0 3.0 0 ] }
 DistanceSensor { name "right_range_24" translation 0 -0.48 .13 rotation 0 0 1 -3.078760800517997 lookupTable [ 0 0 0, 3.0 3.0 0 ] }
+ DistanceSensor { name "front_seam_89" translation 0.52 0 .13 rotation 0 0 1 0.789761486527434 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "front_seam_90" translation 0.52 0 .13 rotation 0 0 1 0.7810348402674625 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "front_seam_269" translation 0.52 0 .13 rotation 0 0 1 -0.7810348402674625 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "front_seam_270" translation 0.52 0 .13 rotation 0 0 1 -0.789761486527434 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "rear_seam_44" translation -0.52 0 .13 rotation 0 0 1 3.935717463247213 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "rear_seam_45" translation -0.52 0 .13 rotation 0 0 1 3.91826417072727 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "rear_seam_134" translation -0.52 0 .13 rotation 0 0 1 2.3649211364523164 lookupTable [ 0 0 0, 12 12 0 ] }
+DistanceSensor { name "rear_seam_135" translation -0.52 0 .13 rotation 0 0 1 2.3474678439323733 lookupTable [ 0 0 0, 12 12 0 ] }
  Camera { name "person_camera" translation .65 0 .35 rotation 0 1 0 -.15 width 640 height 480 fieldOfView 1.3 }
  ] }
 DEF FINAL_MANAGER Robot { name "final_warehouse" supervisor TRUE controller "final_warehouse" children [ Emitter { name "events" channel 18 } Receiver { name "commands" channel 19 } ] }

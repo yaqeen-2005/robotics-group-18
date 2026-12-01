@@ -7,6 +7,14 @@ FIELD_OF_VIEW = math.pi
 MAX_RANGE = 3.0
 
 
+def seam_beams(prefix, count, yaw):
+    """Physical rays at the joins of a Webots 180-degree cylindrical depth image."""
+    for join in (count//4, 3*count//4):
+        for index in (join-1,join):
+            bearing = math.pi*(.5-(index+.5)/count)
+            yield index, f'{prefix}_seam_{index}', yaw+bearing
+
+
 def beams(side):
     yaw = math.pi / 2 if side == 'left' else -math.pi / 2
     for index in range(BEAM_COUNT):

@@ -60,7 +60,7 @@ class EncounterMap:
             self.store.record_event(kind,'AMR01',self.run,self.run,point(*cell),task_id=job)
             apply_new_events(self.store,self.attributes,self.run)
 
-    def observe(self, now, mapper, frame, job):
+    def observe(self, now, mapper, frame, job, front_ranges=None):
         pose = mapper.pose
         pos = self.cell(pose[:2])
         if self.inside(pos) and pos != self.last_cell:
@@ -95,7 +95,8 @@ class EncounterMap:
             return
         width, height = self.camera.getWidth(), self.camera.getHeight()
         bgr = np.frombuffer(image,np.uint8).reshape(height,width,4)[:,:,:3].copy()
-        ranges, angles = np.asarray(frame.ranges_m), np.asarray(frame.angles_rad)
+        ranges = np.asarray(frame.ranges_m if front_ranges is None else front_ranges)
+        angles = np.asarray(frame.angles_rad)
         # Camera and LiDAR face forward, separated by 13 cm in x. Require
         # actual range support for the horizontal extent of each person box.
         matches = []

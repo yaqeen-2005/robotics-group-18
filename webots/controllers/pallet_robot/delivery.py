@@ -37,6 +37,22 @@ def turn(error, limit=.47):
     return max(-limit,min(limit,1.55*math.remainder(error,math.tau)))
 
 
+def line_up_at_dock(pose, centre, entry):
+    """Join the rail centreline in open space, then face into the stand."""
+    x,y,yaw = pose
+    heading = math.pi if entry==1 else 0.
+    # Stop before the rail tips, with room to rotate a long pallet.
+    dx,dy = centre[0]+entry*2.45-x,centre[1]-y
+    if math.hypot(dx,dy)>.035:
+        angle = math.remainder(math.atan2(dy,dx)-yaw,math.tau)
+        speed = min(.18,.7*math.hypot(dx,dy)) if abs(angle)<.16 else 0.
+        return Request(v=speed,w=turn(angle,.26)),False
+    error = math.remainder(heading-yaw,math.tau)
+    if abs(error)>.025:
+        return Request(w=turn(error,.24)),False
+    return Request(stop=True),True
+
+
 class Delivery:
     def __init__(self, mode='full'):
         if mode not in ('fixed','geometry','uniform','full'):
@@ -52,10 +68,12 @@ class Delivery:
         self.waiting_since = None
         self.egress_ok = False
         self.frontier = False
+        self.next_route_check = 0.
         self.last_frontier = None
         self.selection = {}
         self.completed = []
         self.aligned = False
+        self.entry_marker_seen = False
         self.progress_pose = None
         self.progress_time = 0.
         self.progress_replanned = False
@@ -102,6 +120,7 @@ class Delivery:
         self.visited.clear()
         self.progress_pose = None
         self.aligned = False
+        self.entry_marker_seen = False
         return Request(stop=True)
 
     def fail(self, text, now):
@@ -149,14 +168,19 @@ class Delivery:
             self.progress_pose,self.progress_time=xy,now
             self.progress_replanned = False
         elif now-self.progress_time>24.:
-            if not self.progress_replanned and self.last_frontier is not None and self.last_frontier not in self.visited:
-                self.visited.append(self.last_frontier)
+            if not self.progress_replanned:
+                if self.last_frontier is not None and self.last_frontier not in self.visited:
+                    self.visited.append(self.last_frontier)
                 self.invalidate()
                 self.progress_replanned = True
             if now-self.progress_time>50.:
                 return self.fail('No travel progress after replanning',now),False
         while self.path and math.dist(xy,self.path[0]) < .15:
             if len(self.path)>1 and not survey.clear(xy,self.path[1],radius):
+                # Approaching the precise corner can make the next leg safe.
+                # Once there, a blocked outgoing leg requires a fresh route.
+                if math.dist(xy,self.path[0]) < .025:
+                    self.path.clear()
                 break
             self.path.pop(0)
         if self.path and not survey.clear(xy,self.path[0],radius):
@@ -164,6 +188,14 @@ class Delivery:
             self.path.clear()
             self.waiting_since = now
             self.retry_at = now + 1.8
+        if self.path and self.frontier and now >= self.next_route_check:
+            self.next_route_check = now + 3.
+            if survey.observed(goal) and not (self.detour and now < self.detour[2]):
+                route, known = survey.route(xy,goal,radius)
+                if known and route:
+                    self.path = route
+                    self.frontier = False
+                    self.last_frontier = None
         if not self.path:
             if now < self.retry_at:
                 self.detail = 'Waiting for clearance'
@@ -174,6 +206,7 @@ class Delivery:
             options = dict(detour=detour, rng=self.rng) if detour else {}
             self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited, **options)
             self.frontier = not direct
+            self.next_route_check = now + 3.
             self.last_frontier = self.path[-1] if self.path and self.frontier else None
             if not self.path:
                 if self.waiting_since is None:
@@ -257,6 +290,14 @@ class Delivery:
         if phase in ('Dock at pickup','Dock at delivery'):
             if now-self.since > 100.:
                 return self.fail('Station markers could not be aligned',now)
+            if not pickup and not self.aligned:
+                # The recognised marker anchors pose in MissionRuntime before
+                # this step. Odometry bridges a turn away from the marker.
+                self.entry_marker_seen |= station_offset(camera,station) is not None
+                if not self.entry_marker_seen:
+                    return Request(w=.30)
+                command,self.aligned = line_up_at_dock(pose,job['dropoff'],job['entry'])
+                return command
             v,w,aligned = dock_command(camera,station)
             if aligned:
                 return self.phase_to('Lift' if pickup else 'Lower',now)

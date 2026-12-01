@@ -67,6 +67,16 @@ class CompactTests(unittest.TestCase):
         self.assertIsNone(dispatch.allocate(0,100,True))
         self.assertEqual(CFG['close_on_pickup'],2)
 
+    def test_workers_start_in_their_assigned_walk_and_yield_zones(self):
+        for world in DEMONSTRATIONS:
+            use_compact_layout(world)
+            for person in CFG['people']:
+                xmin,xmax,ymin,ymax = person['zone']
+                x,y = person['start']
+                with self.subTest(world=world,worker=person['id']):
+                    self.assertTrue(xmin<=x<=xmax and ymin<=y<=ymax)
+                    self.assertTrue(xmin<xmax and ymin<ymax)
+
     def test_demo_passage_order_matches_planning_envelopes(self):
         use_compact_layout('demo_clearance')
         walls = [f for f in fixtures() if f.kind=='barrier']

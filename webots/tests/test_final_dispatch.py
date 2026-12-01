@@ -1,17 +1,55 @@
 """Dispatch fairness and swept cargo clearance in the final delivery controller."""
 from pathlib import Path
 import sys
+import math
 from types import SimpleNamespace
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.extend(str(p) for p in (ROOT/'webots/controllers/pallet_robot', ROOT/'webots',
                                  ROOT/'ros2_ws/src/navigation'))
-from delivery import Delivery, select_order
+from delivery import Delivery, line_up_at_dock, select_order
+from docking import dock_command
+from motion_controller import MotionController
 from mission_map import SurveyGrid
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_heavy_delivery_from_off_centre_traffic_approach(self):
+        # Measured pose when D01's markers became visible during the failed run.
+        x,y,yaw = 12.9664,-.8644,-.1855
+        motion = MotionController('fragile')  # handling profile of the heavy pallet
+        dt = .032
+        aligned = False
+        centre = (16.,0.)
+        for _ in range(2500):
+            if not aligned:
+                req,aligned = line_up_at_dock((x,y,yaw),centre,-1)
+                v,w = req.v,req.w
+            else:
+                # Project the real D01 marker pair into the simulated camera.
+                def marker(side, lateral):
+                    dx,dy=16.70-x,lateral-y
+                    return SimpleNamespace(getModel=lambda:'D01_'+side,getPosition=lambda:(
+                        dx*math.cos(yaw)+dy*math.sin(yaw),-dx*math.sin(yaw)+dy*math.cos(yaw),0.))
+                camera=SimpleNamespace(getRecognitionObjects=lambda:[marker('L',.24),marker('R',-.24)])
+                v,w,done = dock_command(camera,'D01')
+                if done:
+                    break
+            v,w = motion.update(v,w,dt)
+            x += dt*v*math.cos(yaw)
+            y += dt*v*math.sin(yaw)
+            yaw += dt*w
+            # Every chassis corner alongside the rails must fit the 1.04 m opening.
+            for dx in (-.53,.57):
+                for dy in (-.475,.475):
+                    cx = x+dx*math.cos(yaw)-dy*math.sin(yaw)
+                    if abs(cx-16.)<=1.15:
+                        self.assertLess(abs(y+dx*math.sin(yaw)+dy*math.cos(yaw)),.52)
+        else:
+            self.fail('Heavy pallet did not align and reach D01')
+        self.assertLess(math.dist((x,y),centre),.022)
+
     def test_unmapped_dock_before_eta_but_after_overdue(self):
         jobs = [dict(id=i, status='ready', deliveries_waited=0, dropoff=(i,0),entry=1)
                 for i in (1,2)]
@@ -69,6 +107,22 @@ class DeliveryTests(unittest.TestCase):
         jobs[0]['status'] = 'in_transit'
         self.assertEqual(select_order(jobs,estimate)['id'],2)
 
+    def test_replan_from_reached_corner_with_blocked_exit(self):
+        from unittest.mock import Mock
+        policy = Delivery()
+        pose = (-8.08,-.72,1.465)
+        goal = (-8.9,5.5)
+        retreat = (-8.08,-1.04)
+        policy.goal = goal
+        policy.path = [pose[:2],goal]
+        survey = SimpleNamespace(clear=lambda a,b,r:b!=goal,
+                                 route=Mock(return_value=([retreat,goal],True)))
+        command,done = policy.navigate(646.,pose,goal,.871,survey)
+        survey.route.assert_called_once()
+        self.assertEqual(policy.path[0],retreat)
+        self.assertFalse(done)
+        self.assertNotEqual(command.w,0.)
+
     def test_load_changes_route_through_same_observed_wall(self):
         # Wall with a 2 m central opening and an alternative 3.8 m opening.
         evidence = {(x,y): (1 if x==50 and not (30<=y<50 or 65<=y<103) else -1)
@@ -82,3 +136,16 @@ class DeliveryTests(unittest.TestCase):
         path,known=survey.route(start,goal,wide)
         self.assertTrue(known)
         self.assertGreater(max(y for _,y in path),6.5)
+
+    def test_new_known_route_supersedes_an_exploration_waypoint(self):
+        from unittest.mock import Mock
+        policy = Delivery()
+        goal = policy.goal = (-8.9,5.5)
+        policy.frontier = True
+        policy.path = [(-2.96,-1.)]
+        near = (-7.92,0.)
+        survey = SimpleNamespace(clear=lambda *args:True,observed=lambda xy:True,
+                                 route=Mock(return_value=([near,goal],True)))
+        policy.navigate(4.,(-8.,-4.,1.57),goal,.871,survey)
+        self.assertEqual(policy.path,[near,goal])
+        self.assertFalse(policy.frontier)

@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'controllers/final_warehouse'))
 sys.path.insert(0, str(ROOT/'controllers/pallet_robot'))
-from side_ranges import MAX_RANGE, beams
+from side_ranges import MAX_RANGE, beams, seam_beams
 from layout import CFG, FORK_OFFSET, GATE_COIL, GATE_HEAD_HEIGHT, SLATS, SLAT_HEIGHT, camera_view, fixtures, gates, stations
 from final_models import bounds, box, cylinder, fixture_model, materials, person, pose, shape, sign, solid, stock_load, surface, truck, vec
 
@@ -142,12 +142,17 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         f'DistanceSensor {{ name "{name}" translation 0 {y} .13 rotation 0 0 1 {angle} '
         f'lookupTable [ 0 0 0, {MAX_RANGE} {MAX_RANGE} 0 ] }}'
         for side,y in [('left',.48),('right',-.48)] for name,angle in beams(side))
+    seam_devices = '\n'.join(
+        f'DistanceSensor {{ name "{name}" translation {x} 0 .13 rotation 0 0 1 {angle} lookupTable [ 0 0 0, 12 12 0 ] }}'
+        for prefix,x,count,yaw in [('front',.52,360,0.),('rear',-.52,180,math.pi)]
+        for _,name,angle in seam_beams(prefix,count,yaw))
     parts.extend([f'''DEF TRANSPORT_ROBOT PalletRobot {{ translation {px} {py} .16 rotation 0 0 1 -1.570796327
  customData "meridian" extensionSlot [
  Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }}
  Lidar {{ name "rear_lidar" translation -.52 0 .13 rotation 0 0 1 3.14159265 horizontalResolution 180
  fieldOfView 3.14159265 verticalFieldOfView .05 numberOfLayers 1 minRange .05 maxRange 12 }}
  {side_devices}
+ {seam_devices}
  Camera {{ name "person_camera" translation .65 0 .35 rotation 0 1 0 -.15 width 640 height 480 fieldOfView 1.3 }}
  ] }}''',
     'DEF FINAL_MANAGER Robot { name "final_warehouse" supervisor TRUE controller "final_warehouse" children [ Emitter { name "events" channel 18 } Receiver { name "commands" channel 19 } ] }'])
