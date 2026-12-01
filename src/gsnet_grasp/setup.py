@@ -20,7 +20,8 @@ setup(
     maintainer_email="337069625+SiruiMeng@users.noreply.github.com",
     description="ROS 2 wrapper for GSNet (graspness) 6-DoF grasp detection.",
     license="Apache-2.0",
-    tests_require=["pytest"],
+    # colcon finds pytest through extras_require["test"]; newer setuptools ignores tests_require
+    extras_require={"test": ["pytest"]},
     entry_points={
         "console_scripts": [
             "grasp_detector = gsnet_grasp.grasp_detector_node:main",

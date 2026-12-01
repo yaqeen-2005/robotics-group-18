@@ -137,5 +137,17 @@ GraspNet 抓取的旋转矩阵列向量是 x = 接近方向、y = 闭合方向�
 ## 测试
 
 ```bash
-cd src/gsnet_grasp && python3 -m pytest -q test
+scripts/run_all_tests.sh                     # 全部（约 15 分钟，需要 gsnet 环境 + GPU）
+SKIP_GSNET_BUILD=1 scripts/run_all_tests.sh  # 跳过重新编译 GSNet 扩展
 ```
+
+在**没有激活 conda** 的终端里运行。日志和每项结果的 JSON 在 `/tmp/gsnet_itest`。共 34 项：
+
+| 部分 | 覆盖内容 |
+|---|---|
+| 编译 | 从零 `colcon build`；`colcon test`（12 个 pytest，0 个测试算失败）；`02_build_gsnet_ext.sh` 可重复运行 |
+| GSNet 服务器 | 示例场景 10 个抓取（排序、在点云范围内、旋转正交）；两次结果一致；预热后延迟；错误请求 / 超大长度头不会让服务器挂掉 |
+| 检测节点 | mock 与真 GSNet：坐标系、工具朝向、PoseArray 和 RViz 标记、排序、`max_width`、位置、延迟；连续模式；错误路径：无数据、数据过期、TF 缺失、工作空间为空、服务器没开（节点不挂）；`camera_pose.txt` → TF |
+| MoveIt 执行器 | mock 连续 3 次抓取；检测服务消失；`execute:=false` 只规划；坐标系不一致；真 GSNet 抓取 2 次 |
+
+单元测试单独跑：`colcon test --packages-select gsnet_grasp && colcon test-result --verbose`。

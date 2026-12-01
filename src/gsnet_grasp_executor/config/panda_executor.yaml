@@ -1,4 +1,6 @@
-grasp_executor:
+# '/**' (not 'grasp_executor:') on purpose: launch writes overrides such as execute:=false
+# as '/**' files, and rcl would otherwise let a node-specific key here win over them.
+/**:
   ros__parameters:
     arm_group: panda_arm
     gripper_group: hand

@@ -36,6 +36,7 @@ def generate_launch_description():
 
     args = [
         DeclareLaunchArgument("backend", default_value="mock", description="mock | remote"),
+        DeclareLaunchArgument("server_port", default_value="50051", description="gsnet_server.py port"),
         DeclareLaunchArgument("rviz", default_value="true"),
         DeclareLaunchArgument("replay", default_value="true",
                               description="replay GSNet's example depth instead of a camera"),
@@ -44,6 +45,9 @@ def generate_launch_description():
         DeclareLaunchArgument("camera_rpy", default_value="[3.14159265, 0.0, 0.0]"),
         DeclareLaunchArgument("camera_pose_file", default_value=""),
         DeclareLaunchArgument("execute", default_value="true"),
+        DeclareLaunchArgument("target_frame", default_value="world",
+                              description="frame the detector reports grasps in (must be MoveIt's planning frame)"),
+        DeclareLaunchArgument("max_width", default_value="0.08", description="Panda hand opening [m]"),
         DeclareLaunchArgument("mask_image", default_value=os.path.expanduser(
             "~/gsnet_ros2_ws/third_party/graspness/doc/example_data/workspace_mask.png"),
             description="workspace mask for the replayed example scene; '' to disable"),
@@ -71,10 +75,10 @@ def generate_launch_description():
     detector = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(gsnet_share, "launch", "detector.launch.py")),
         launch_arguments={
-            "backend": LC("backend"), "replay": LC("replay"), "target_frame": "world",
+            "backend": LC("backend"), "server_port": LC("server_port"), "replay": LC("replay"), "target_frame": LC("target_frame"),
             "camera_xyz": LC("camera_xyz"), "camera_rpy": LC("camera_rpy"),
             "camera_pose_file": LC("camera_pose_file"), "mask_image": LC("mask_image"),
-            "max_width": "0.08",  # Panda hand opening
+            "max_width": LC("max_width"),
         }.items())
 
     executor = Node(

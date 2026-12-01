@@ -1,4 +1,6 @@
-grasp_detector:
+# '/**' (not 'grasp_detector:') so launch-file overrides, which launch writes as '/**',
+# win by order instead of losing to a node-specific key (rcl precedence).
+/**:
   ros__parameters:
     # realsense2_camera (Jazzy) with align_depth.enable:=true
     depth_topic: /camera/camera/aligned_depth_to_color/image_raw
