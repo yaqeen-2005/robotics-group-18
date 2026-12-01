@@ -74,6 +74,7 @@ class GraspDetector(Node):
         P("collision_thresh", 0.01)            # <= 0 disables collision filtering on the server
         P("voxel_size_cd", 0.01)
         P("approach_offset", 0.0)              # shift TCP along approach [m]
+        P("max_width", 0.0)                    # drop grasps wider than the gripper [m]; 0 = off
         P("target_frame", "")                  # e.g. base_link; empty = camera frame
         P("workspace_min", [-1e9, -1e9, -1e9]) # grasp position box in target_frame
         P("workspace_max", [1e9, 1e9, 1e9])
@@ -158,7 +159,7 @@ class GraspDetector(Node):
         sampled = g.sample_points(pts, self.gp("num_point"), self.rng).astype(np.float32)
 
         t0 = time.time()
-        rows = self.backend.detect(sampled, max_grasps=max(max_grasps * 3, max_grasps),
+        rows = self.backend.detect(sampled, max_grasps=max_grasps * 5,
                                    collision_thresh=self.gp("collision_thresh"),
                                    voxel_size_cd=self.gp("voxel_size_cd"))
         infer_ms = 1000 * (time.time() - t0)
@@ -179,6 +180,11 @@ class GraspDetector(Node):
             poses = T @ poses
         keep = g.in_box(poses[:, :3, 3], self.gp("workspace_min"), self.gp("workspace_max"))
         n_box = int((~keep).sum())
+        n_wide = 0
+        if self.gp("max_width") > 0:
+            too_wide = widths > self.gp("max_width")
+            n_wide = int((too_wide & keep).sum())
+            keep &= ~too_wide
 
         stamp = self.get_clock().now().to_msg()
         grasps = []
@@ -192,7 +198,8 @@ class GraspDetector(Node):
             grasps.append(gr)
         self._publish(grasps, frame, stamp)
         msg = (f"{len(grasps)} grasps from {len(pts)} pts in {infer_ms:.0f} ms"
-               + (f" ({n_box} outside workspace box)" if n_box else ""))
+               + (f", {n_box} outside workspace box" if n_box else "")
+               + (f", {n_wide} wider than max_width" if n_wide else ""))
         return grasps, msg
 
     def _on_detect(self, req, resp):

@@ -50,6 +50,13 @@ class GSNet:
         self.net.load_state_dict(state["model_state_dict"])
         self.net.eval()
         print(f"[gsnet] loaded {ckpt} (epoch {state.get('epoch')}) on {self.device}", flush=True)
+        # The first forward pass loads/autotunes CUDA kernels (~15 s on an RTX 5070);
+        # do it now so the first real request doesn't hit the client's timeout.
+        t0 = time.time()
+        rng = np.random.default_rng(0)
+        fake = np.c_[rng.uniform(-0.2, 0.2, (15000, 2)), rng.uniform(0.3, 0.6, 15000)].astype(np.float32)
+        self.detect(fake, max_grasps=1, collision_thresh=0.01, voxel_size_cd=0.01)
+        print(f"[gsnet] warm-up done in {time.time() - t0:.1f} s", flush=True)
 
     def detect(self, cloud, max_grasps, collision_thresh, voxel_size_cd):
         cloud = cloud.astype(np.float32)

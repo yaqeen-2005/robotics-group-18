@@ -137,18 +137,20 @@ private:
     const std::string frame = arm_->getPlanningFrame();
     if (!named(*gripper_, open_state_)) { msg = "could not open gripper"; return false; }
 
-    int idx = 0;
+    int idx = 0, n_wide = 0, n_frame = 0;
     for (const auto & g : res->grasps) {
       ++idx;
       if (g.pose.header.frame_id != frame) {
         RCLCPP_WARN(node_->get_logger(), "grasp %d in '%s' but planning frame is '%s'; set the "
                     "detector's target_frame to '%s'", idx, g.pose.header.frame_id.c_str(),
                     frame.c_str(), frame.c_str());
+        ++n_frame;
         continue;
       }
       if (g.width > gripper_max_width_) {
         RCLCPP_INFO(node_->get_logger(), "grasp %d: width %.3f > gripper max %.3f, skip",
                     idx, g.width, gripper_max_width_);
+        ++n_wide;
         continue;
       }
       Eigen::Isometry3d T;
@@ -179,7 +181,10 @@ private:
       return true;
     }
     named(*arm_, home_state_);
-    msg = "none of the " + std::to_string(res->grasps.size()) + " grasps was reachable";
+    msg = "no usable grasp among " + std::to_string(res->grasps.size()) + ": " +
+          std::to_string(n_wide) + " too wide for the gripper, " + std::to_string(n_frame) +
+          " in the wrong frame, " + std::to_string(res->grasps.size() - n_wide - n_frame) +
+          " unreachable / not plannable";
     return false;
   }
 

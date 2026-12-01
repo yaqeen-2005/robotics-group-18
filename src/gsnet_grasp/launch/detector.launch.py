@@ -34,6 +34,10 @@ def generate_launch_description():
         DeclareLaunchArgument("camera_rpy", default_value="[0.0, 0.0, 0.0]"),
         DeclareLaunchArgument("publish_camera_tf", default_value="true"),
         DeclareLaunchArgument("replay", default_value="false"),
+        DeclareLaunchArgument("max_width", default_value="0.0",
+                              description="drop grasps wider than the gripper opening [m]"),
+        DeclareLaunchArgument("mask_image", default_value="",
+                              description="optional workspace mask png (white = keep)"),
         DeclareLaunchArgument("depth_png", default_value=EXAMPLE_DEPTH),
         DeclareLaunchArgument("realsense", default_value="false"),
         DeclareLaunchArgument("params", default_value=os.path.join(share, "config", "detector.yaml")),
@@ -41,7 +45,9 @@ def generate_launch_description():
     detector = Node(
         package="gsnet_grasp", executable="grasp_detector", name="grasp_detector", output="screen",
         parameters=[LC("params"), {"backend": LC("backend"), "target_frame": LC("target_frame"),
-                                   "server_port": LC("server_port")}],
+                                   "server_port": LC("server_port"),
+                                   "mask_image": LC("mask_image"),
+                                   "max_width": LC("max_width")}],
     )
     cam_tf = Node(
         package="gsnet_grasp", executable="camera_pose_tf", name="camera_pose_tf", output="screen",

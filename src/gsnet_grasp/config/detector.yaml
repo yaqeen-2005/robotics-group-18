@@ -16,6 +16,7 @@ grasp_detector:
     collision_thresh: 0.01
     voxel_size_cd: 0.01
     approach_offset: 0.0         # tune for your TCP: + moves deeper along approach
+    max_width: 0.0               # gripper max opening [m]; 0 = keep all (Panda 0.08, 2F-85 0.085)
     target_frame: base_link      # frame MoveIt plans in
     workspace_min: [-1.0e9, -1.0e9, -1.0e9]
     workspace_max: [1.0e9, 1.0e9, 1.0e9]

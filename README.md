@@ -58,13 +58,38 @@ python ~/gsnet_ros2_ws/src/gsnet_grasp/server/gsnet_server.py \
 ros2 launch gsnet_grasp_executor panda_demo.launch.py backend:=remote
 ```
 
-### GSNet 环境注意事项
+### 搭 GSNet 环境（已在 WSL2 + RTX 5070 Laptop 上验证）
 
-- 需要：PyTorch + CUDA、MinkowskiEngine、`pointnet2`、`knn`（都在 `third_party/graspness` 里用 `python setup.py install` 编译）、`graspnetAPI`、open3d。
-- **RTX 50 系（Blackwell，sm_120）至少要 CUDA 12.8 + 支持 cu128 的 PyTorch**。原作者用的是 Python 3.8 + PyTorch 1.8，
-  这个组合在 50 系显卡上跑不了；MinkowskiEngine 官方版本在 CUDA 12.x 下需要打补丁才能编译。
-- `pointnet2` 的 `furthest_point_sample` 只有 CUDA 实现，所以没有 GPU 无法直接跑 GSNet。
-- 建议用 conda 单独建环境，不要装进系统 Python（ROS 用的那个）。
+```bash
+scripts/01_setup_gsnet_env.sh   # Miniforge + conda 环境 gsnet：Python 3.10、CUDA 12.8 nvcc、PyTorch 2.7.1+cu128
+scripts/02_build_gsnet_ext.sh   # 打补丁并编译 MinkowskiEngine、pointnet2、knn，安装 graspnetAPI
+```
+
+前提：`third_party/graspness` 是课程资料里 `graspness(copy).rar` 解压出来的目录（含权重 `np15000_..._epoch10.tar`）。
+脚本可重复运行；下载约 6 GB，MinkowskiEngine 编译约 10 分钟（`MAX_JOBS=4`，16 GB 内存）。
+
+实测（RTX 5070 Laptop 8 GB）：服务器启动时预热约 3–9 s；之后每次推理约 0.2 s（ROS 节点端含点云处理约 0.3 s）。
+
+为什么要打补丁（`patches/`）：
+
+| 问题 | 处理 |
+|---|---|
+| RTX 50 系是 sm_120，需要 CUDA ≥ 12.8；原作者的 PyTorch 1.8 不支持 | PyTorch 2.7.1+cu128，`TORCH_CUDA_ARCH_LIST=12.0` |
+| MinkowskiEngine：CUDA 12 的 thrust 不再间接包含头文件 | 补 `thrust/execution_policy.h` 等 include |
+| MinkowskiEngine：自带的 `nvtx3.hpp` 和新版 NVTX 头冲突 | 去掉 NVTX 性能标注（只影响 profiler，不影响计算） |
+| MinkowskiEngine：`thrust::pair` 现在是 `cuda::std::pair`，gcc 13 的 `unique_ptr→shared_ptr` 构造出现 `__to_address` 歧义 | `reserve()` 改为用“裸指针 + 原 deleter”构造 shared_ptr，所有权语义不变 |
+| pointnet2 / knn：PyTorch 2 删除了 THC 和 `.type().is_cuda()` / `.data<T>()` | 换成 `c10::cuda::CUDACachingAllocator`、`.is_cuda()`、`.data_ptr<T>()` |
+| graspnetAPI 的 setup.py 钉死老版本（`transforms3d==0.3.1` 等） | `--no-deps` 安装，只装实际用到的依赖 |
+
+只测推理、不用 ROS：
+
+```bash
+conda activate gsnet
+python src/gsnet_grasp/server/gsnet_server.py &
+python src/gsnet_grasp/server/example_client.py     # 用 doc/example_data 场景，打印前 10 个抓取
+```
+
+`pointnet2` 的 `furthest_point_sample` 只有 CUDA 实现，所以 GSNet 必须有 GPU。
 
 ## 3. 接真实相机和机械臂
 
@@ -77,6 +102,7 @@ ros2 launch gsnet_grasp detector.launch.py realsense:=true \
 - `camera_pose_file`：原教程 `calibrate.py` 输出的 4×4 `real/cam_pose/camera_pose.txt`（基座 → 相机，眼在手外），直接能用。
   也可以用 `camera_xyz` / `camera_rpy` 手动给。
 - 深度话题默认是 realsense2_camera 的对齐深度 `/camera/camera/aligned_depth_to_color/image_raw`。
+- `max_width`：夹爪最大开口，比它宽的抓取先过滤掉再取前 N 个（GSNet 常给出 8–10 cm 的抓取，Panda 只能开 8 cm）。
 - `roi` / `z_min` / `z_max` / `mask_image` 限定桌面区域（相当于原代码的 `workspace_mask.png`）；
   `workspace_min/max` 在机器人坐标系里过滤抓取位置。
 

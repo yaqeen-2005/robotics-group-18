@@ -44,6 +44,9 @@ def generate_launch_description():
         DeclareLaunchArgument("camera_rpy", default_value="[3.14159265, 0.0, 0.0]"),
         DeclareLaunchArgument("camera_pose_file", default_value=""),
         DeclareLaunchArgument("execute", default_value="true"),
+        DeclareLaunchArgument("mask_image", default_value=os.path.expanduser(
+            "~/gsnet_ros2_ws/third_party/graspness/doc/example_data/workspace_mask.png"),
+            description="workspace mask for the replayed example scene; '' to disable"),
     ]
 
     robot = [
@@ -70,7 +73,8 @@ def generate_launch_description():
         launch_arguments={
             "backend": LC("backend"), "replay": LC("replay"), "target_frame": "world",
             "camera_xyz": LC("camera_xyz"), "camera_rpy": LC("camera_rpy"),
-            "camera_pose_file": LC("camera_pose_file"),
+            "camera_pose_file": LC("camera_pose_file"), "mask_image": LC("mask_image"),
+            "max_width": "0.08",  # Panda hand opening
         }.items())
 
     executor = Node(
