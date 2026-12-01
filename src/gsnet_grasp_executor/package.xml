@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>gsnet_grasp_executor</name>
+  <version>0.1.0</version>
+  <description>Executes GSNet grasps with MoveIt 2 (pre-grasp, approach, close, lift).</description>
+  <maintainer email="337069625+SiruiMeng@users.noreply.github.com">Sirui Meng</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>std_srvs</depend>
+  <depend>tf2_eigen</depend>
+  <depend>moveit_ros_planning_interface</depend>
+  <depend>gsnet_grasp_interfaces</depend>
+  <exec_depend>gsnet_grasp</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>moveit_resources_panda_moveit_config</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
