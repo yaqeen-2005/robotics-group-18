@@ -5,6 +5,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'controllers/final_warehouse'))
+sys.path.insert(0, str(ROOT/'controllers/pallet_robot'))
+from side_ranges import MAX_RANGE, beams, seam_beams
 from layout import CFG, FORK_OFFSET, GATE_COIL, GATE_HEAD_HEIGHT, SLATS, SLAT_HEIGHT, camera_view, fixtures, gates, stations
 from final_models import bounds, box, cylinder, fixture_model, materials, person, pose, shape, sign, solid, stock_load, surface, truck, vec
 
@@ -18,9 +20,11 @@ def outline(x,y,length,width,material):
 
 
 def build():
+    compact = CFG.get("compact",False)
     parts=['''#VRML_SIM R2025a utf8
 EXTERNPROTO "../protos/PalletRobot.proto"
 IMPORTABLE EXTERNPROTO "../protos/TestLoad.proto"
+EXTERNPROTO "../protos/character/CharacterSkin.proto"
 WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinateSystem "ENU"
   contactProperties [ ContactProperties { material1 "support" material2 "floor" coulombFriction [ 0.01 ] }
                       ContactProperties { material1 "tyre" material2 "floor" coulombFriction [ 1 ] }
@@ -29,7 +33,10 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
     'Background { skyColor [ .22 .30 .33 ] }',
     'DirectionalLight { direction -.35 .40 -.91 intensity 1.12 ambientIntensity .65 castShadows TRUE }',
     'DirectionalLight { direction .6 -.5 -.65 intensity .48 color .88 .94 1 castShadows FALSE }',materials()]
-    parts.append(solid('HALL_SLAB',(0,0,-.12),shape('Box { size 96.5 64.5 .24 }','FLOOR'), 'Box { size 96.5 64.5 .24 }',material='floor'))
+    if compact:
+        parts[0] = parts[0].replace('Meridian distribution hall',CFG.get('title','Compact control warehouse'))
+    slab = 'Box { size '+vec((CFG['hall'][0]+.5,CFG['hall'][1]+.5))+' .24 }'
+    parts.append(solid('HALL_SLAB',(0,0,-.12),shape(slab,'FLOOR'), slab,material='floor'))
     shared={}; obstacles=fixtures()
     for index,item in enumerate(obstacles):
         key=(item.kind,item.length,item.width,item.height,index%4 if item.kind in ('rack','island') else 0)
@@ -40,16 +47,17 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
             model=f'DEF {node} Group {{ children [ {fixture_model(item,index%4)} ] }}'
         parts.append(solid('FIX_'+item.name.replace('-','M').replace('.','_'),(item.x,item.y,0),model,bounds((0,0,item.height/2),(item.length,item.width,item.height)),item.angle))
 
-    for x in (-36.6,42):
-        for y in range(-29,31,3):
-            if all(item.distance((x,y))>.94 for item in obstacles): parts.append(marking((x,y),(.10,1.5),'WHITE'))
-    for y in (-2.8,2.8):
-        for x in range(-30,19,4):
-            if all(item.distance((x,y))>.94 for item in obstacles): parts.append(marking((x,y),(1.45,.10),'WHITE'))
-    for sector, label, x,y in [('N','stock_n',27.5,28.8),('S','stock_s',27.5,-29.3)]:
-        parts.append(sign(label,(x,y,.016),(7.0,1.75)))
+    if not compact:
+        for x in (-36.6,42):
+            for y in range(-29,31,3):
+                if all(item.distance((x,y))>.94 for item in obstacles): parts.append(marking((x,y),(.10,1.5),'WHITE'))
+        for y in (-2.8,2.8):
+            for x in range(-30,19,4):
+                if all(item.distance((x,y))>.94 for item in obstacles): parts.append(marking((x,y),(1.45,.10),'WHITE'))
+        for sector, label, x,y in [('N','stock_n',27.5,28.8),('S','stock_s',27.5,-29.3)]:
+            parts.append(sign(label,(x,y,.016),(7.0,1.75)))
     for spec in CFG['trucks']:
-        for edge in (22.0,33.0):
+        for edge in ((min(spec['aisles'])-1,max(spec['aisles'])+1) if compact else (22.0,33.0)):
             low,high=sorted(spec['ends'])
             for y in range(math.ceil(low),math.floor(high),3): parts.append(marking((edge,y),(.10,1.9),'GOLD'))
         for aisle in spec['aisles']:
@@ -64,9 +72,10 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
             parts.append(sign('stock',(x-.826,y,2.44),(1.64,.36),(1,-1,-1,2*math.pi/3)))
         parts.extend((truck(spec),stock_load(spec,FORK_OFFSET)))
     for index,spec in enumerate(CFG['people']): parts.append(person(spec,index))
-    for y in (-18,13.5):
-        for x in (22.7,26.2,29.6,33):
-            for offset in (-.48,0,.48): parts.append(marking((x+offset,y),(.21,1.6),'BONE'))
+    if not compact:
+        for y in (-18,13.5):
+            for x in (22.7,26.2,29.6,33):
+                for offset in (-.48,0,.48): parts.append(marking((x+offset,y),(.21,1.6),'BONE'))
     for station in stations():
         ident=station['id']; x,y=station['at']; side=station['entry']; pickup=ident.startswith('P')
         parts.append(sign(ident.lower(),(x,y-1.93,.019),(2.95,.7375)))
@@ -96,7 +105,7 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         parts.append(pose((wall+.19,y,2.32),f'Shape {{ appearance DEF P{index:02}_SIGNAL {surface((.18,.35,.31))} geometry Box {{ size .045 1.8 .12 }} }}'))
         cover=box((0,0,0),(4.65,4.83,.12),'TEAL')
         parts.append(pose((wall-2.5,y,4.11),cover))
-    parts.append(sign('asrs',(-44.95,-13,4.22),(10,2.5),(0,0,1,math.pi/2)))
+    if not compact: parts.append(sign('asrs',(-44.95,-13,4.22),(10,2.5),(0,0,1,math.pi/2)))
     px,py=CFG['parking']; parts.append(outline(px,py,3.8,2.12,'TEAL')+sign('park',(px,py-1.48,.019),(3.8,.95)))
     for item in gates():
         ident=item['id']; width=item['w']; x,y=item['x'],item['y']
@@ -110,6 +119,9 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         lamp=f'Shape {{ appearance DEF {ident}_LIGHT {surface((.3,.5,.4))} geometry Box {{ size {width*.88} .026 .10 }} }}'
         parts.append(solid(ident+'_HEAD',(x,y,GATE_COIL),casing+pose((0,-.318,.16),lamp)+pose((0,.318,.16),shape('Box { size '+vec((width*.88,.026,.10))+' }',ident+'_LIGHT')),'Box { size '+vec((width+.64,.62,GATE_HEAD_HEIGHT))+' }'))
         parts.append(sign(ident.lower(),(x,y+.8,.020),(min(3.6,width),.90)))
+    if CFG.get('demo')=='demo_clearance':
+        for opening in CFG['crossings']:
+            parts.append(sign('opening_'+opening['id'].lower(),(opening['x'],-1.3,.018),(2.4,.60)))
     for site in CFG['spills']:
         x,y=site['center']; width,height=site['size']; ident=site['id'].upper()
         art=f'Shape {{ castShadows FALSE appearance DEF {ident}_FILM {surface((1,1,1),0,.67,"spill")} geometry Plane {{ size {vec((width,height))} }} }}'
@@ -117,21 +129,50 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         marker='Box { size '+vec((width,.045,.008))+' }'
         rim=pose((0,-height*.55,0),f'Shape {{ appearance DEF {ident}_MARK {surface((.97,.42,.11))} geometry {marker} }}')+pose((0,height*.55,0),shape(marker,ident+'_MARK'))
         parts.append(pose((x,y,-2),rim,ident=ident+'_REPORT'))
-    for label,x,y in [('aisle_a',-17,-3.9),('aisle_b',-17,4.15),('bypass',42,2.7),('bypass',-37,2.7),('short',-4,2.3),('cart',3,2.3),('bulk',8.5,2.3)]:
-        parts.append(sign(label,(x,y,.018),(4.0,1)))
-    for station in stations():
+    if not compact:
+        for label,x,y in [('aisle_a',-17,-3.9),('aisle_b',-17,4.15),('bypass',42,2.7),('bypass',-37,2.7),('short',-4,2.3),('cart',3,2.3),('bulk',8.5,2.3)]:
+            parts.append(sign(label,(x,y,.018),(4.0,1)))
+    for station in [*stations(),dict(id='PARK',at=CFG['parking'],entry=1)]:
         x,y = station['at']
         entry = station['entry']
         for suffix, side in [('L',-1),('R',1)]:
             label = station['id']+'_'+suffix
             parts.append(f'Solid {{ name "{label}" model "{label}" translation {x-.70*entry} {y+.24*side*entry} 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape {{ appearance USE TEAL geometry Box {{ size 0.05 0.08 0.08 }} }} ] }}')
+    side_devices = '\n'.join(
+        f'DistanceSensor {{ name "{name}" translation 0 {y} .13 rotation 0 0 1 {angle} '
+        f'lookupTable [ 0 0 0, {MAX_RANGE} {MAX_RANGE} 0 ] }}'
+        for side,y in [('left',.48),('right',-.48)] for name,angle in beams(side))
+    seam_devices = '\n'.join(
+        f'DistanceSensor {{ name "{name}" translation {x} 0 .13 rotation 0 0 1 {angle} lookupTable [ 0 0 0, 12 12 0 ] }}'
+        for prefix,x,count,yaw in [('front',.52,360,0.),('rear',-.52,180,math.pi)]
+        for _,name,angle in seam_beams(prefix,count,yaw))
     parts.extend([f'''DEF TRANSPORT_ROBOT PalletRobot {{ translation {px} {py} .16 rotation 0 0 1 -1.570796327
- extensionSlot [ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }} ] }}''',
+ customData "meridian" extensionSlot [
+ Receiver {{ name "warehouse_events" channel 18 }} Emitter {{ name "warehouse_commands" channel 19 }}
+ Lidar {{ name "rear_lidar" translation -.52 0 .13 rotation 0 0 1 3.14159265 horizontalResolution 180
+ fieldOfView 3.14159265 verticalFieldOfView .05 numberOfLayers 1 minRange .05 maxRange 12 }}
+ {side_devices}
+ {seam_devices}
+ Camera {{ name "person_camera" translation .65 0 .35 rotation 0 1 0 -.15 width 640 height 480 fieldOfView 1.3 }}
+ ] }}''',
     'DEF FINAL_MANAGER Robot { name "final_warehouse" supervisor TRUE controller "final_warehouse" children [ Emitter { name "events" channel 18 } Receiver { name "commands" channel 19 } ] }'])
     return '\n'.join(parts)+'\n'
 
 
 def main():
+    if '--compact' in sys.argv:
+        from layout import DEMONSTRATIONS, use_compact_layout
+        from final_art import GOLD, plaque
+        for lane in ('p04','p05'):
+            plaque(lane,lane.upper()+'  /  OUTFEED','MERIDIAN   |   AUTOMATED STORAGE',GOLD)
+        for opening in DEMONSTRATIONS['demo_clearance']['crossings']:
+            plaque('opening_'+opening['id'].lower(),f"{opening['w']:.2f} m",opening['id']+'   |   CLEAR WIDTH',GOLD)
+        for name in ['compact_control',*DEMONSTRATIONS]:
+            use_compact_layout(name)
+            target = ROOT/'worlds'/(name+'.wbt')
+            target.write_bytes(build().encode('utf-8'))
+            print('Wrote',target)
+        return
     from final_art import GOLD, plaque, plan_view, surfaces
     surfaces()
     for station in stations():

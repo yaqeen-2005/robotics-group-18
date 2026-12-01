@@ -8,4 +8,5 @@ ros2_ws/src/camera/models/*.pt
 .runtime/
 webots/worlds/.*.wbproj
 webots/results/
+ros2_ws/src/navigation/tests/events.db
 webots\controllers\pallet_robot\__pycache__

@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from common.event_store import EventStore, HUMAN_DETECTED, REROUTE
+from common.cell_attributes import HUMAN_PROBABILITY
 
 
 def build_human_activity_report(events, map_id=None):
@@ -53,6 +54,32 @@ def build_human_activity_report(events, map_id=None):
         )
     rows.sort(key=lambda row: (-row["impact"], -row["detections"], row["position"]))
     return rows
+
+
+def export_human_encounter_regions(events, grid, attributes, map_id, output, threshold=0.5):
+    """Write map cells with repeated human evidence and elevated encounter probability.
+
+    Run apply_new_events before calling this so the attribute layer includes
+    the same event history. Coordinates are map cells, not metric positions.
+    """
+    if not 0 <= threshold <= 1:
+        raise ValueError("threshold must be between 0 and 1")
+    if len(grid) != attributes.height or any(len(row) != attributes.width for row in grid):
+        raise ValueError("grid and attribute dimensions differ")
+    reports = build_human_activity_report(events, map_id)
+    regions = []
+    for report in reports:
+        x, y = report["position"]
+        if not (0 <= x < attributes.width and 0 <= y < attributes.height):
+            continue
+        if grid[y][x] < 0 or grid[y][x] >= 50:
+            continue
+        probability = float(attributes.values[y][x][HUMAN_PROBABILITY])
+        if report["detections"] and probability >= threshold:
+            regions.append({**report, "human_probability": probability})
+    Path(output).write_text(json.dumps({"map_id": map_id, "threshold": threshold,
+                                        "regions": regions}, indent=2) + "\n", encoding="utf-8")
+    return regions
 
 
 def main():

@@ -11,6 +11,50 @@ def attributes_for(grid, confidence=1.0):
 
 
 class FrontierExplorerTest(unittest.TestCase):
+    def test_keeps_clear_nearby_route_when_costs_change(self):
+        grid = [[0] * 5 for _ in range(3)]
+        explorer = FrontierExplorer()
+        explorer.update_map(grid, attributes_for(grid))
+        explorer.update_position((0, 1))
+        self.assertEqual(explorer.next_move((4, 1))['target'], (1, 1))
+        attributes = attributes_for(grid)
+        attributes.values[1][2][1] = 1.0
+        explorer.update_map(grid, attributes)
+        explorer.update_position((1, 1))
+        self.assertEqual(explorer.next_move((4, 1))['target'], (2, 1))
+
+    def test_temporarily_blocked_goal_waits_before_exploring(self):
+        grid = [[0] * 5 for _ in range(3)]
+        explorer = FrontierExplorer()
+        explorer.update_map(grid, attributes_for(grid))
+        explorer.update_position((1, 1))
+        self.assertEqual(explorer.next_move((4, 1))['mode'], 'goal')
+        blocked = [[0, 0, 0, 100, 0],
+                   [-1, 0, 0, 100, 0],
+                   [0, 0, 0, 100, 0]]
+        explorer.update_map(blocked, attributes_for(blocked))
+        explorer.update_position((2, 1))
+        for _ in range(3):
+            move = explorer.next_move((4, 1))
+            self.assertEqual(move['mode'], 'wait')
+            self.assertEqual(move['target'], (2, 1))
+
+    def test_inspects_blocked_passage_without_entering_it(self):
+        grid = [[100] * 5,
+                [100, 0, 100, 0, 100],
+                [100, 0, 100, 0, 100],
+                [100, 0, 100, 0, 100],
+                [100] * 5]
+        explorer = FrontierExplorer()
+        explorer.update_map(grid, attributes_for(grid))
+        explorer.update_position((1, 2))
+        move = explorer.next_move((3, 2))
+        self.assertEqual(move['mode'], 'inspect')
+        self.assertEqual(move['target'], (1, 2))
+        grid[2][2] = 0
+        explorer.update_map(grid, attributes_for(grid))
+        self.assertEqual(explorer.next_move((3, 2))['target'], (2, 2))
+
     def test_explores_when_goal_is_unknown(self):
         grid = [[0, 0, -1], [0, 100, -1], [0, 0, -1]]
         explorer = FrontierExplorer()

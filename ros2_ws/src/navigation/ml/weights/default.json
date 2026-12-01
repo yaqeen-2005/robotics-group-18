@@ -1,0 +1,29 @@
+{
+  "name": "default",
+  "weights": {
+    "distance": 1.3068,
+    "blockage": 5.9346,
+    "human": 9.4812,
+    "uncertainty": 6.6042,
+    "robot_encounter": 5.9993,
+    "turn": 0.9096,
+    "heuristic": 1.0
+  },
+  "training": {
+    "archive": "factory_busy_v1.zip",
+    "seed": 18,
+    "trials": 16,
+    "tasks": 300,
+    "available_tasks": 5000,
+    "training_maps": 1,
+    "objective": {
+      "distance": 1.0,
+      "blockage": 4.0,
+      "human": 10.0,
+      "uncertainty": 3.0,
+      "robot_encounter": 4.0,
+      "turn": 0.5
+    },
+    "score": 83.6203
+  }
+}

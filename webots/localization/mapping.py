@@ -47,7 +47,7 @@ class OccupancyMapper:
     def cell(self, x, y):
         return math.floor(x / self.resolution), math.floor(y / self.resolution)
 
-    def update(self, pose, ranges):
+    def update(self, pose, ranges, *, clear_to_max=False, undo=None):
         if len(ranges) != len(self.bearings):
             raise ValueError("scan length differs from horizontal resolution")
         x, y, yaw = pose
@@ -56,18 +56,27 @@ class OccupancyMapper:
         sy = y + s * self.offset_x + c * self.offset_y
         free, occupied = set(), set()
         for angle, distance in zip(self.bearings, ranges):
-            if distance is None or not self.min_range <= distance < self.max_range:
+            hit = distance is not None and self.min_range <= distance < self.max_range
+            if not hit and not (clear_to_max and distance is not None and distance >= self.max_range):
                 continue
+            if not hit:
+                distance = self.max_range
             heading = yaw + self.sensor_yaw + angle
             c, s = math.cos(heading), math.sin(heading)
             start = self.cell(sx + self.min_range * c, sy + self.min_range * s)
             end = self.cell(sx + distance * c, sy + distance * s)
             free.update(ray_cells(start, end))
-            occupied.add(end)
+            if hit:
+                occupied.add(end)
         for cell in free - occupied:
+            if undo is not None and self.evidence.get(cell) != -8:
+                undo.setdefault(cell, self.evidence.get(cell))
             self.evidence[cell] = max(-8, self.evidence[cell] - 1)
         for cell in occupied:
+            if undo is not None and self.evidence.get(cell) != 8:
+                undo.setdefault(cell, self.evidence.get(cell))
             self.evidence[cell] = min(8, self.evidence[cell] + 3)
+        return free - occupied, occupied
 
     def snapshot(self, timed_pose, frame="startup_odometry"):
         if not self.evidence:

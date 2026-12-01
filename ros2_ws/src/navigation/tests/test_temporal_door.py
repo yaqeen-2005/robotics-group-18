@@ -4,6 +4,7 @@ from pathlib import Path
 
 from common.cell_attributes import CellAttributeMap, DOOR_BELIEF, load_cell_attributes, save_cell_attributes
 from common.temporal_traversability import TemporalTraversabilityLayer
+from common.door_confirmation import confirm_temporal_doors
 from common.special_obstacles import SpecialObstacles
 from ml.door_belief import DoorPredictor, MODEL
 from common.path_manager import PathManager
@@ -11,6 +12,17 @@ from astar.a_star import plan_path
 
 
 class TemporalDoorTest(unittest.TestCase):
+    def test_repeated_open_and_closed_samples_confirm_wall_passage(self):
+        grid = [[0] * 7 for _ in range(7)]
+        for y in (1, 2, 4, 5):
+            grid[y][3] = 100
+        attributes = CellAttributeMap(7, 7, [[[1, 0, 0, 0] for _ in row] for row in grid])
+        layer = TemporalTraversabilityLayer(attributes)
+        for tick in range(6):
+            layer.update(tick * 0.5, {(3, 3): tick < 3, (4, 3): False})
+        self.assertEqual(confirm_temporal_doors(grid, attributes, [(3, 3), (4, 3)]), {(3, 3)})
+        self.assertGreaterEqual(attributes.values[3][3][DOOR_BELIEF], 0.6)
+
     def test_only_fresh_observations_update_v2_map(self):
         attributes = CellAttributeMap(2, 1, [[[1, 0, 0, 0], [1, 0, 0, 0]]])
         layer = TemporalTraversabilityLayer(attributes)

@@ -1,0 +1,95 @@
+{
+  "compact": true,
+  "seed": 18000,
+  "hall": [
+    24,
+    18
+  ],
+  "edge_bays": [],
+  "parking": [
+    -3.9,
+    3.4
+  ],
+  "dispatch": {
+    "x": -7,
+    "wall_x": -9,
+    "source_x": -10.8,
+    "lanes_y": [
+      -5.4
+    ],
+    "belt_m_s": 0.72,
+    "feed_delay_s": 4,
+    "outtake_s": 7,
+    "fade_s": 3
+  },
+  "docks": [
+    {
+      "id": "D01",
+      "name": "Returns",
+      "at": [
+        -7,
+        6.2
+      ],
+      "entry": 1
+    },
+    {
+      "id": "D02",
+      "name": "Quality",
+      "at": [
+        8,
+        5.8
+      ],
+      "entry": -1
+    }
+  ],
+  "crossings": [
+    {
+      "id": "G02",
+      "x": -3.9,
+      "w": 2.12,
+      "mode": "timed"
+    },
+    {
+      "id": "G03",
+      "x": 5.4,
+      "w": 4.4,
+      "mode": "timed"
+    }
+  ],
+  "stock_gate": null,
+  "partitions": [],
+  "trucks": [],
+  "people": [],
+  "spills": [
+    {
+      "id": "spill_1",
+      "center": [
+        10,
+        -7
+      ],
+      "size": [
+        2.0,
+        1.8
+      ]
+    }
+  ],
+  "gate_policy": {
+    "min_open_s": 5,
+    "min_closed_s": 10,
+    "tick_s": 3,
+    "close_chance": 0,
+    "open_chance": 0,
+    "travel_s": 2.4,
+    "sensor_m": 3.4,
+    "clear_hold_s": 3
+  },
+  "spill_policy": {
+    "min": 0,
+    "max": 1,
+    "tick_s": 10,
+    "add_chance": 0,
+    "cleanup_chance": 0,
+    "report_chance": 0,
+    "fade_s": 3
+  }
+}

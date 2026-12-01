@@ -19,6 +19,25 @@ WALL_HEIGHT = GATE_COIL + GATE_HEAD_HEIGHT/2
 WALL_WIDTH = .32
 
 
+DEMONSTRATIONS = json.loads((ROOT/"config/demonstrations.json").read_text())
+
+
+def use_compact_layout(world="compact_control"):
+    CFG.clear()
+    CFG.update(json.loads((ROOT/"config/final_warehouse.json").read_text()))
+    CFG.update(json.loads((ROOT/"config/compact_evaluation.json").read_text()))
+    CFG["demo"] = world
+    if world == "compact_control":
+        return
+    spec = DEMONSTRATIONS[world]
+    CFG.update(spec)
+    CFG['dispatch'] = dict(CFG['dispatch'],x=spec['feed_x'],wall_x=spec['feed_x']-1.8,
+                           source_x=spec['feed_x']-2.8,lanes_y=spec['lanes_y'])
+    if not spec.get('spills'):
+        CFG['spills'] = []
+
+
+
 def wet_tyres(position, orientation, sites):
     """Evaluate each wheel contact in the puddle ellipse, independently of reports."""
     result=[]
@@ -38,7 +57,9 @@ def view_axis(eye, target):
 
 
 def camera_view(mode, robot=None, dock=None):
-    if mode==0: eye,target=(0,-50,105),(0,0,0)
+    if CFG.get("compact") and mode in (0,1):
+        eye,target=((0,-CFG["hall"][1]*.5,max(CFG["hall"])*1.15),(0,0,0)) if mode==0 else ((0,-6,12),(-7,-5.4,.6))
+    elif mode==0: eye,target=(0,-50,105),(0,0,0)
     elif mode==1: eye,target=(-30.2,-14.8,15.4),(-41.9,-13,1.0)
     elif mode==2: eye,target=(robot[0],robot[1]-7,10),(*robot[:2],.3)
     else:
@@ -100,7 +121,7 @@ def approach(station):
 
 
 def gates():
-    return [dict(y=0, **item) for item in CFG['crossings'] if item['mode'] != 'open'] + [CFG['stock_gate']]
+    return [dict(y=0, **item) for item in CFG['crossings'] if item['mode'] != 'open'] + ([CFG['stock_gate']] if CFG['stock_gate'] else [])
 
 
 def gate_rect(gate):
@@ -148,7 +169,7 @@ def fixtures():
     half_x, half_y = [value / 2 for value in CFG['hall']]
     items.extend(perimeter())
     left = -half_x
-    for aperture in CFG['crossings'] + [dict(id='end', x=half_x, w=0)]:
+    for aperture in (CFG['crossings'] + [dict(id='end',x=half_x,w=0)] if CFG['crossings'] else []):
         right = aperture['x'] - aperture['w'] / 2
         add('bulkhead_' + aperture['id'], 'barrier', (left + right) / 2, 0, right - left, WALL_WIDTH, WALL_HEIGHT)
         left = aperture['x'] + aperture['w'] / 2
@@ -176,30 +197,36 @@ def fixtures():
         else:
             for sign in (-1,1):
                 add(f"{station['id']}_jamb{sign}", 'dock_post', x-station['entry']*.86, y+sign*1.25, .15,.15,2.90)
-    for row, y in enumerate((-23, -16, -9, 9, 16, 23)):
-        for col, x in enumerate((-27, -16, -5, 6, 17)):
-            if (row, col) in {(1, 0), (2, 3), (3, 4), (4, 1), (5, 2),
-                              (0,0), (0,3), (1,4), (2,1), (3,1), (4,2), (5,1)}:
-                continue
-            add(f'R{row + 1}{col + 1}', 'rack', x, y, 6.6, 2, 3.8)
-    for ident, args in enumerate([(-28.3,-15.6,3.9,1.55,-17),(7.3,-9.8,3.6,1.65,23),(-16.8,16.8,3.8,1.55,14),
-                                  (-4.9,23.5,4,1.55,-21),(-39,-25.5,4.2,1.6,90),(17,9.5,3,1.7,-18)]):
-        x, y, length, width, angle = args
-        add(f'S{ident + 1:02}', 'island', x,y,length,width,2.65,angle)
-    for index, (x,y) in enumerate([(-32,-23),(-10,-16),(12,-9),(-32,23),(-10,9),(12,16),(33,30),(10,-30)]):
-        add(f'C{index + 1:02}', 'column', x,y,.66,.66,4.85)
-    for index, (x,y,angle) in enumerate([(-43.5,30.8,0),(-39.7,30.8,0),(-46.7,20.0,90),
-                                          (17.5,31.0,0),(-9,-30.9,180),(46.8,-28,-90),(46.8,23.5,-90)]):
-        add(f'WS{index + 1:02}', 'bench', x,y,2.75,1.1,1.52,angle)
-        rad=math.radians(angle)
-        add(f'WS{index + 1:02}_seat','chair',x+.53*math.cos(rad)+1.12*math.sin(rad),y+.53*math.sin(rad)-1.12*math.cos(rad),.57,.62,.91,angle)
-    for index,(x,y,angle) in enumerate([(-42.7,7,8),(-32,3,-12),(12,-24,18),(-3,-29,4),(41,-24,-8),(-37.2,20.1,12)]):
-        add(f'CR{index + 1:02}','crate',x,y,1.5,1.1,1.22,angle)
-    for index,(x,y,length,width,high,angle) in enumerate([
-        (-30.3,30,2.9,1.35,1.5,0),(-26.7,30.2,2.5,1.2,.96,4),(-16.6,22.9,2.4,1.4,1.55,5),
-        (-14,23.1,1.7,1.15,1.18,0),(-5.8,28.8,2.4,1.3,1.35,0),(-3,29.2,1.65,1.15,.96,-7),
-        (3.9,22.1,1.35,1.05,1.25,-4),(15.1,22.1,2.15,1.25,1.35,5),(9.5,30.9,1.5,1.1,1.06,0)]):
-        add(f'BUFFER_{index+1:02}','buffer',x,y,length,width,high,angle)
+    if CFG.get("compact"):
+        for args in CFG.get('furniture',[]):
+            add(*args)
+        if CFG.get('demo')=='compact_control':
+            add("compact_rack","rack",9,-3,3.2,1.1,2.4,90)
+    else:
+        for row, y in enumerate((-23, -16, -9, 9, 16, 23)):
+            for col, x in enumerate((-27, -16, -5, 6, 17)):
+                if (row, col) in {(1, 0), (2, 3), (3, 4), (4, 1), (5, 2),
+                                  (0,0), (0,3), (1,4), (2,1), (3,1), (4,2), (5,1)}:
+                    continue
+                add(f'R{row + 1}{col + 1}', 'rack', x, y, 6.6, 2, 3.8)
+        for ident, args in enumerate([(-28.3,-15.6,3.9,1.55,-17),(7.3,-9.8,3.6,1.65,23),(-16.8,16.8,3.8,1.55,14),
+                                      (-4.9,23.5,4,1.55,-21),(-39,-25.5,4.2,1.6,90),(17,9.5,3,1.7,-18)]):
+            x, y, length, width, angle = args
+            add(f'S{ident + 1:02}', 'island', x,y,length,width,2.65,angle)
+        for index, (x,y) in enumerate([(-32,-23),(-10,-16),(12,-9),(-32,23),(-10,9),(12,16),(33,30),(10,-30)]):
+            add(f'C{index + 1:02}', 'column', x,y,.66,.66,4.85)
+        for index, (x,y,angle) in enumerate([(-43.5,30.8,0),(-39.7,30.8,0),(-46.7,20.0,90),
+                                              (17.5,31.0,0),(-9,-30.9,180),(46.8,-28,-90),(46.8,23.5,-90)]):
+            add(f'WS{index + 1:02}', 'bench', x,y,2.75,1.1,1.52,angle)
+            rad=math.radians(angle)
+            add(f'WS{index + 1:02}_seat','chair',x+.53*math.cos(rad)+1.12*math.sin(rad),y+.53*math.sin(rad)-1.12*math.cos(rad),.57,.62,.91,angle)
+        for index,(x,y,angle) in enumerate([(-42.7,7,8),(-32,3,-12),(12,-24,18),(-3,-29,4),(41,-24,-8),(-37.2,20.1,12)]):
+            add(f'CR{index + 1:02}','crate',x,y,1.5,1.1,1.22,angle)
+        for index,(x,y,length,width,high,angle) in enumerate([
+            (-30.3,30,2.9,1.35,1.5,0),(-26.7,30.2,2.5,1.2,.96,4),(-16.6,22.9,2.4,1.4,1.55,5),
+            (-14,23.1,1.7,1.15,1.18,0),(-5.8,28.8,2.4,1.3,1.35,0),(-3,29.2,1.65,1.15,.96,-7),
+            (3.9,22.1,1.35,1.05,1.25,-4),(15.1,22.1,2.15,1.25,1.35,5),(9.5,30.9,1.5,1.1,1.06,0)]):
+            add(f'BUFFER_{index+1:02}','buffer',x,y,length,width,high,angle)
     for fleet in CFG['trucks']:
         for index, y in enumerate(fleet['ends']):
             x=fleet['dock_x'] + FORK_OFFSET

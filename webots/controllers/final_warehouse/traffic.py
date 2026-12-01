@@ -18,6 +18,13 @@ def blocked_by_circle(start, end, position, clearance):
             segment_distance(position, start, end) < clearance)
 
 
+def can_pass(start,end,position,clearance):
+    # If already inside a safety margin, allow only motion directly out of it.
+    closest=segment_distance(position,start,end)
+    return closest>=clearance or (closest>=math.dist(start,position)-1e-7 and
+                                  math.dist(end,position)>math.dist(start,position))
+
+
 def gate_blocks(start, end, radius, gates):
     return any(gate.travel < .995 and gate_rect(gate.spec).intersects(start, end, radius + .12) for gate in gates)
 
@@ -113,7 +120,7 @@ class Truck:
             candidate = advance(self.pos, target, dt * self.spec['speed']) if moving else self.pos
             if paused_for_person and self.phase in ('floor_haul','floor_return') and self.route and self.foot_backoff>=3 and self.dispatcher:
                 self.foot_backoff=0.
-                self.detour(people)
+                self.detour(people,[robot,*freight],gates)
                 self.waiting='rerouting'
                 return
             if blocked_by_circle(self.pos, candidate, robot[0], TRUCK_RADIUS + robot[1] + .20):
@@ -147,6 +154,8 @@ class Truck:
                             self.phase='unloading'
                         elif self.phase == 'haul':
                             self.end, self.phase = 1 - self.end, 'unloading'
+                            if self.dispatcher:
+                                self.dispatcher.diversions.pop(self.spec['id'],None)
                         else:
                             self.phase = 'shelved' if self.phase == 'withdraw' else 'loading'
         if self.loaded:
@@ -161,18 +170,24 @@ class Truck:
         if outward: legs.append((points[-1],0.))
         return legs
 
-    def detour(self,people):
+    def detour(self,people,obstacles=(),gates=()):
         # Rejoin the reserved path ahead of the obstruction; retain the return reservation.
         mgr=self.dispatcher; ident=self.spec['id']
         grid=mgr.grid.copy()
-        for p in people: grid.difference_update(mgr.disk(p,TRUCK_RADIUS+PERSON_RADIUS+.22))
+        obstacles=[*obstacles,*[(p,PERSON_RADIUS) for p in people]]
         for t in self.fleet:
             if t is not self: grid.difference_update(mgr.disk(t.pos,2*TRUCK_RADIUS+.28))
+        for pos,radius in obstacles:
+            grid.difference_update(mgr.disk(pos,TRUCK_RADIUS+radius+.22+mgr.pitch/2))
+        for site in self.reported:
+            grid.difference_update(mgr.disk(site['center'],TRUCK_RADIUS+math.hypot(*site['size'])/2))
         if not grid: return
-        start=mgr.nearest(self.pos,grid)
-        if math.dist(mgr.xy(start),self.pos)>1.4:return
+        starts=[cell for cell in mgr.disk(self.pos,1.4) & grid if all(
+            can_pass(self.pos,mgr.xy(cell),p,TRUCK_RADIUS+r+.21) for p,r in obstacles)]
+        if not starts:return
+        start=mgr.nearest(self.pos,starts)
         parents=mgr.reachable(start,grid)
-        for index,(goal,heading) in enumerate(self.route[:-1]):
+        for index,(goal,heading) in enumerate(self.route):
             if math.dist(goal,self.pos)<3: continue
             dest=tuple(round(v/mgr.pitch) for v in goal)
             if dest not in parents: continue
@@ -184,10 +199,14 @@ class Truck:
                 line.append(pos)
             line.append(goal)
             if any(not mgr.clean_line(a,b) for a,b in zip(line,line[1:])):continue
+            if any(gate_blocks(a,b,TRUCK_RADIUS,gates) for a,b in zip(line,line[1:])):continue
+            if any(not can_pass(a,b,p,TRUCK_RADIUS+r+.21) for a,b in zip(line,line[1:]) if a!=b
+                   for p,r in obstacles):continue
             if any(paths_conflict(line,path) for who,path in mgr.routes() if who!=ident):continue
-            self.route=[(b,math.atan2(b[1]-a[1],b[0]-a[0])) for a,b in zip(line,line[1:]) if a!=b]+self.route[index+1:]
+            legs=[(b,math.atan2(b[1]-a[1],b[0]-a[0])) for a,b in zip(line,line[1:]) if a!=b]
+            self.route=legs+[(goal,heading)]+self.route[index+1:]
             mgr.diversions.setdefault(ident,[]).append(line)
-            return
+            return True
 
 
 class Walker:
@@ -241,6 +260,9 @@ class Walker:
             clearance = TRUCK_RADIUS + PERSON_RADIUS + .45
             if segment_distance(candidate, start, end) >= clearance:
                 continue
+            if (segment_distance(candidate,start,end)>segment_distance(self.pos,start,end)+1e-6
+                    and math.dist(candidate,start)>=math.dist(self.pos,start)):
+                continue  # A yielding worker can walk out of a stopped truck's path.
             self.waiting = 'forklift'
             if segment_distance(self.pos, start, end) < clearance - .015 and start != end:
                 dx, dy = end[0] - start[0], end[1] - start[1]
@@ -261,9 +283,11 @@ class Walker:
             self.waiting = 'robot'
             return
         if any(blocked_by_circle(self.pos, candidate, pos, 2 * PERSON_RADIUS + .14) for pos in other_people):
+            self.waiting = 'pedestrian'
             self.target = None
             return
         if any(blocked_by_circle(self.pos, candidate, pos, radius + PERSON_RADIUS + .14) for pos, radius in freight):
+            self.waiting = 'freight'
             self.target = None
             return
         if gate_blocks(self.pos, candidate, PERSON_RADIUS, gates):

@@ -7,7 +7,14 @@ This file records the features implemented by each group member. It can be used 
 ## Sirui Meng:
 
 ## Thomas Morris:
-
+- Built a 48 m by 36 m version of Meridian for shorter integrated demonstrations. It uses the production robot and dispatch controller with three pickup lanes, three receiving docks, pedestrians, two stock forklifts, spills and timed shutters.
+- Designed five dedicated Webots worlds to isolate cargo clearance, dynamic traffic avoidance, cargo-dependent handling, rerouting after gate closure and loaded spill recovery. Staged all five pallet profiles in a fixed order for the clearance, traffic and handling experiments. In the gate experiment, the second pickup closes the shortcut so both deliveries can be compared using the same load, pickup and destination.
+- Built a trial runner and observer to record which opening the robot crossed, which order reached the dock, robot and pallet contacts, and speed, turning and acceleration by order. Wrote the [demonstration guide](webots/DEMONSTRATIONS.md) with the feature-to-world table, launch commands and pass conditions. Retained a separate control layout to test safe stopping when both routes are closed.
+- Used the warehouse event log to identify a wet-wheel stop that could leave the robot waiting indefinitely. Updated assisted recovery to restore the robot and its carried pallet to a matching dry checkpoint. Added temporary avoidance of blocked approaches, dispatch priority for unmapped destinations after overdue orders, and a live preview of the robot’s onboard map.
+- Checked the generated worlds and clearance openings against the planner. Short Webots runs confirmed that all five staged pallets appeared ready, the robot selected the first order, and the mini warehouse started dispatching and exploring. Full delivery sequences in the dedicated worlds still need end-to-end evaluation.
+- Tested the 18 kg wide pallet on the P01 to D06 route. Moved the cross-dock stand clear of the reserve doorway and added side-facing distance sensors after the contact log identified a pallet corner brushing a chair during a turn. Added camera markers for the return to parking. The completed delivery and return covered 156.45 m with zero recorded robot or pallet contacts.
+- Connected the final warehouse to the ROS 2 delivery launch and tested the physical P03 to D01 delivery and return using SLAM Toolbox and Nav2. Added trial measurements for robot and pallet contacts, travel distance, encoder acceleration and localisation error against the simulator trace.
+- Integrated the team controllers into the final warehouse with a clickable autonomous start, physical pickup and delivery confirmation, and a return to the parking bay. Added a seeded trial that places a spill on the loaded route and checks recovery, delivery and return.
 - Started the project's move to Webots and set up the directory structure for worlds, reusable models, textures and Python controllers. This gave the team a common simulator setup for testing individual components and integrating them later.
 - Modelled and textured the first 12 m by 10 m test warehouse. Added normal and wide pallets, pickup and drop-off stands, and narrow and wide passages so the team could check basic driving, lifting, pallet clearance and collisions in a small, repeatable layout.
 - Built the robot model with independently driven wheels, physical collision shapes, wheel encoders, a front LiDAR mount and a central telescopic lift. Wrote the Python keyboard controller for driving, turning and raising or lowering the platform. The controller requires the wheels to stop before the lift moves and holds the platform at its current height when the lift key is released.
@@ -23,60 +30,57 @@ This file records the features implemented by each group member. It can be used 
 - Added recessed exterior walls, three marked entrance widths for cargo clearance trials, pallet stacks in the north stores, and wall-side workstations with chairs.
 
 ## Yaqeen Bharoochi:
+- Implemented the robot's LiDAR sensor interface to acquire 360 distance readings across a 180-degree field of view. Added functionality to convert polar distance readings into Cartesian coordinates and filter invalid readings for use in mapping and localisation.
+- Added Matplotlib visualisation of LiDAR readings, allowing the team to inspect detected obstacles and verify sensor orientation and distance measurements.
+- Implemented differential-drive wheel odometry using the robot's left and right wheel encoders to estimate its position, heading, linear velocity and angular velocity without accessing ground-truth information.
+- Calibrated the wheel odometry parameters through controlled movement and rotation trials to improve the accuracy of estimated position and heading.
+- Added odometry trajectory visualisation showing the robot's starting position, estimated current position, heading and travelled path.
+- Developed a unified sensor interface that combines timestamped LiDAR readings, Cartesian coordinates, odometry estimates and velocity measurements into a consistent sensor frame for integration with the team's SLAM and localisation components.
+- Extended the existing keyboard controller with additional controls for inspecting LiDAR readings, wheel odometry, sensor frames, trajectory visualisations and cargo motion diagnostics during simulation.
+- Implemented a cargo-aware motion controller with separate movement profiles for empty, standard, wide and fragile loads. Each profile defines maximum linear speed, acceleration, deceleration, turning speed and angular acceleration.
+- Added gradual acceleration and deceleration to reduce sudden changes in movement, with stricter motion limits for larger or more sensitive cargo.
+- Integrated cargo-dependent motion restrictions into the existing Webots robot controller while preserving the original driving and lifting functionality.
+- Added manual cargo profile selection for testing different movement restrictions independently of the warehouse dispatch system.
+- Implemented motion interlocks that prevent cargo profiles from changing while the robot is moving, block driving during lift operation and allow immediate stopping when required.
+- Developed automatic cargo profile switching that uses warehouse dispatch messages to identify the current load and apply the appropriate motion restrictions during pickup, transportation and delivery.
+- Extended automatic cargo handling to support all five warehouse pallet types, using conservative movement profiles for long and heavy pallets.
+- Added safeguards that prevent movement when cargo information is missing, invalid, outdated or ambiguous, and restore the empty motion profile after delivery confirmation.
+- Developed tests covering wheel odometry, sensor data processing, motion restrictions, cargo profile switching, movement interlocks and warehouse message handling.
+- Produced technical documentation explaining the sensor interface, cargo motion controller, keyboard controls and integration requirements for other team members.
 
 ## Yi Gu:
 
-- Implemented a basic A* path planner for finding the shortest available route on a known two-dimensional grid map.
-- Added obstacle detection during path planning so that blocked and unknown cells are excluded from the generated path.
-- Defined a simple planner interface that accepts a grid map, a known start position, and a goal position, and returns an ordered list of path coordinates.
-- Added a versioned `MAP v1` text format and a map reader that validates the map dimensions, symbols, start point, and goal point.
-- Added an independent `ATTRIBUTES v1` component that stores map confidence, historical blockage probability, and human encounter probability for every cell.
-- Added validation and an update interface for the three per-cell attributes. These values are not yet used by the A* algorithm.
-- Added Matplotlib visualisation for the map, start point, goal point, obstacles, and calculated route.
-- Added command-line execution with optional visual output, together with a shell wrapper for Linux.
-- Added unit tests and example map data for checking successful pathfinding, unreachable goals, and matching confidence-grid dimensions.
-- Added a SQLite event store for recording robot, task, run, map, position, and event-specific data.
-- Added five initial navigation event types and straight-line visited-path segments for later visit, congestion, human-presence, rerouting, and bottleneck analysis.
-- Added a lightweight YOLO26n camera component that returns person bounding boxes and confidence scores while keeping Webots and navigation integration separate.
-- Added basic frontier exploration that falls back from an unreachable A* goal to the nearest reachable unknown or low-confidence map boundary.
-- Added risk-aware A* costs for historical blockage, human presence, map uncertainty, and encounters with other robots, with replaceable weights for future ML tuning.
-- Added reproducible factory-map templates with synthetic human and robot trajectories for future path-weight experiments.
+### 1. Person detection with YOLO
 
-### Usage
+- Added a camera component that loads a pretrained YOLO26n model and returns bounding boxes and confidence scores for the COCO `person` class. It exposes a bearing and timestamp so a matching LiDAR range can be associated with a camera detection.
+- Built a navigation mock in which camera person detections are supplied only for visible people at 1.5–4 m. Closer LiDAR detections remain unlabeled obstacles and receive a conservative clearance radius; the planner does not assume that LiDAR alone identifies a person.
+- Trained a temporal CNN on 6,000 synthetic eight-step camera/LiDAR windows to estimate human-related risk from recent observations. Detection events can update per-cell human risk and the human encounter report.
 
-From `ros2_ws/src/navigation`, show the default map and calculated path:
+### 2. Path planning, exploration, and event records
 
-```bash
-python -m astar.run
-```
+- Implemented four-connected A* planning over occupancy grids, excluding unknown and blocked cells. The runtime uses one fixed set of distance, obstacle, uncertainty, human, robot, turn, door, and repeat-visit weights. A* itself is an algorithm, not a pretrained model.
+- Generated a reproducible archive of 5,000 synthetic start/goal tasks on one factory map using AI-assisted data-generation code. An offline search evaluated 16 candidate weight sets on 300 tasks and saved a candidate profile. That candidate is **not enabled** in the runtime because it did not preserve the existing demo behaviour; the fixed default weights remain in use. One map and 300 evaluated tasks do not establish generalisation.
+- Added unknown-map initialisation, confidence updates from visible range observations, frontier exploration, conservative obstacle inflation, short-staircase path smoothing, route checks after new obstacles, and safe waiting or replanning when a previously reachable route is blocked.
+- Added a SQLite event store for detections, visited segments, blocked paths, reroutes, backtracks, and robot encounters. Events update map attributes once per consumer. A separate export extracts cells with repeated human encounters and elevated human probability.
 
-Print the path without opening the visualisation:
+### 3. Door detection and safe passage
 
-```bash
-python -m astar.run --no-visual
-```
+- Trained a door-belief CNN using 6,000 synthetic spatial and temporal samples. Its probability is stored in the map attributes and can contribute to route costs.
+- Added 0.5 s sampling of fresh visible occupancy. In the short live demo the CNN alone stays below its confirmation threshold, so a separate rule confirms a door only after at least six samples, both blocked and free observations, and supporting wall-opening geometry. A confirmed closed door remains blocked; an observed open passage may be used when clearance is sufficient.
+- Added a fallback that inspects plausible blocked passages from a reachable side and stops safely if no route becomes available. A door that has never been observed opening may remain indistinguishable from a wall.
 
-Use a custom map:
+### Demonstration and verification
+
+- Added a mock sensor/pose/motor navigation demo based on a rasterised crop of the Webots final-warehouse layout. The planner begins with an unknown map; scene geometry is used only by the sensor mock, not supplied as a navigation map.
+- Added a larger 82 x 40 mock warehouse mission: explore until at least 90% of cells are observed, then complete four delivery targets without resetting the map. The recorded route crosses openings in three partition walls, including two additional middle doors, while avoiding observed people and closed doors.
+- The navigation test suite has 56 passing tests. These tests check mock routes and geometry; the Webots robot controller is not yet driving itself from this planner, and YOLO has not been validated on rendered frames in this integrated demo.
+
+### Reproduce the navigation demonstrations
+
+Run from `ros2_ws/src/navigation`:
 
 ```bash
-python -m astar.run my_map.txt
+python -m unittest discover -s tests -p 'test_*.py'
+python -m tests.live_perception_demo --webots-layout --export-path .runtime/webots_layout_path.json --save-gif .runtime/webots_layout_navigation.gif
+python -m tests.live_perception_demo --complex-mission --export-path .runtime/complex_mission_path.json --save-gif .runtime/complex_mission.gif
 ```
-
-Run the automated tests:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Display a map without running A*:
-
-```bash
-python tests/show_map.py tests/maps/demo_map.txt tests/maps/demo_attributes.txt
-```
-
-### Current limitations
-
-- The planner currently requires an existing map and does not create a map while exploring an unknown environment.
-- Movement is currently limited to four directions: up, down, left, and right.
-- Per-cell attributes are validated, loaded, and visualised, but they do not currently affect route selection.
-- ROS 2 message conversion and integration with the robot, localisation, and Nav2 have not yet been implemented.

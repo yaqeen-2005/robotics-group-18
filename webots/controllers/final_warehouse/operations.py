@@ -107,6 +107,7 @@ class Job:
     completed_at: float = -1.
     fade_elapsed: float = 0.
     receipt_checked_at: float = -1.
+    ready_after: int = 0
 
     @property
     def ident(self):
@@ -118,7 +119,7 @@ class Job:
 
     def public(self):
         cargo = PROFILES[self.profile]
-        return dict(id=self.ident, profile=self.profile, status=self.phase, station=f'P{self.lane + 1:02}',
+        return dict(**({'sequence_rank':self.lane} if CFG.get('sequence') else {}), id=self.ident, profile=self.profile, status=self.phase, station=f'P{self.lane + 1:02}',
                     pickup=list(self.pickup), destination=self.dock['id'], dropoff=list(self.dock['at']),
                     deck_size_m=cargo['deck_size'], mass_kg=cargo['mass_kg'], handling=cargo['handling'])
 
@@ -130,12 +131,23 @@ class Job:
 class Dispatch:
     def __init__(self, seed):
         self.rng, self.serial = random.Random(seed), 0
+        self.deliveries = 0
+        self.issued_lanes = set()
         self.jobs = [None] * len(CFG['dispatch']['lanes_y'])
-        self.due = [1 + CONFIG_STAGGER * index for index in range(len(self.jobs))]
+        self.due = [0 if CFG.get("sequence") else 1 + CONFIG_STAGGER * index for index in range(len(self.jobs))]
 
     def allocate(self, lane, now, clear):
         if self.jobs[lane] or now < self.due[lane] or not clear:
             return None
+        sequence = CFG.get('sequence')
+        if sequence:
+            if self.serial >= len(sequence) or (len(self.jobs)>1 and lane in self.issued_lanes):
+                return None
+            profile = sequence[lane if len(self.jobs)>1 else self.serial]
+            self.serial += 1
+            self.issued_lanes.add(lane)
+            self.jobs[lane] = Job(self.serial,lane,profile,CFG['docks'][0],CFG['dispatch']['x'])
+            return self.jobs[lane]
         reserved = {job.dock['id'] for job in self.jobs if job}
         choices = [dock for dock in CFG['docks'] if dock['id'] not in reserved]
         if not choices:
@@ -151,6 +163,7 @@ class Dispatch:
         job.x = min(job.pickup[0], job.x + CFG['dispatch']['belt_m_s'] * dt)
         if job.x >= job.pickup[0]:
             job.phase = 'ready'
+            job.ready_after = self.deliveries
             return True
         return False
 
@@ -170,6 +183,7 @@ class Dispatch:
                 job.seated_since = now
             elif now - job.seated_since >= 1.2:
                 job.phase, job.completed_at = 'delivered', now
+                self.deliveries += 1
 
     def release(self, job, now, clear):
         if job.phase != 'delivered':

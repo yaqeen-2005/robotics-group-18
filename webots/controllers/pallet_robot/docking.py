@@ -2,7 +2,7 @@
 import math
 
 
-def dock_command(camera, station):
+def station_offset(camera, station):
     marks = {}
     for obj in camera.getRecognitionObjects():
         label = obj.getModel()
@@ -11,12 +11,20 @@ def dock_command(camera, station):
         if label in (station+"_L", station+"_R"):
             marks[label[-1]] = obj.getPosition()
     if len(marks) != 2:
-        return 0., .35, False
+        return None
     left, right = marks["L"], marks["R"]
     dx, dy = left[0]-right[0], left[1]-right[1]
     yaw = math.atan2(-dx, dy)
     x = (left[0]+right[0])/2 - .70*math.cos(yaw)
     y = (left[1]+right[1])/2 - .70*math.sin(yaw)
+    return x, y, yaw
+
+
+def dock_command(camera, station):
+    offset = station_offset(camera, station)
+    if offset is None:
+        return 0., .35, False
+    x, y, yaw = offset
     dist = math.hypot(x,y)
     if dist < .022:
         if abs(yaw)<.028:

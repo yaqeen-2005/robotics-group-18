@@ -162,6 +162,33 @@ def smooth_path(grid, path, radius=None):
     return _smooth_right_angles(grid, route, radius)
 
 
+def smooth_short_zigzags(grid, path, max_steps=8, max_deviation=0.75):
+    """Replace only short monotone grid staircases with checked straight lines."""
+    if len(path) < 3:
+        return list(path)
+    route = [path[0]]
+    start = 0
+    while start < len(path) - 1:
+        best = start + 1
+        for end in range(start + 2, min(len(path), start + max_steps + 1)):
+            dx = path[end][0] - path[start][0]
+            dy = path[end][1] - path[start][1]
+            if not dx or not dy:
+                continue
+            steps = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(path[start:end], path[start + 1:end + 1])]
+            if any(abs(x) + abs(y) != 1 or x * dx < 0 or y * dy < 0 for x, y in steps):
+                continue
+            distance = hypot(dx, dy)
+            if any(abs(dx * (point[1] - path[start][1]) - dy * (point[0] - path[start][0])) / distance
+                   > max_deviation for point in path[start + 1:end]):
+                continue
+            if _clear(grid, path[start], path[end]):
+                best = end
+        route.append(path[best])
+        start = best
+    return route
+
+
 def sample_waypoints(waypoints, step=0.8):
     """Return continuous positions along the route actually sent for execution."""
     if step <= 0:

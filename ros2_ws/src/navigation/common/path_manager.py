@@ -3,7 +3,7 @@
 from astar.a_star import plan_path
 from common.special_obstacles import SpecialObstacles
 from common.cell_attributes import BLOCK_RATE, DOOR_BELIEF
-from common.path_smoothing import smooth_path
+from common.path_smoothing import smooth_short_zigzags
 
 DEFAULT_HUMAN_DECISION_WEIGHTS = {
     "bias": 0.0,
@@ -220,7 +220,7 @@ class PathManager:
         return {
             "action": action,
             "path": path,
-            "waypoints": smooth_path(grid, path) if grid is not None and action != "WAIT" else [],
+            "waypoints": smooth_short_zigzags(grid, path) if grid is not None and action != "WAIT" else [],
             "reroute_score": score,
             "reroute_count": self.reroute_count,
         }

@@ -8,16 +8,8 @@ returns a nav_msgs/Path.
 
     ros2 launch g18_nav2 nav2.launch.py planner:=astar     # starts this node and the A* behaviour tree
 
-Grid conversion (cell size ``cell_size``, cropped around start and goal):
-  * blocked (100): closer to an obstacle than the current footprint's half-width
-    plus ``clearance_padding`` -- so a wide pallet cannot use a narrow door;
-  * unknown cells are traversable with confidence 0, so Yi's "uncertainty"
-    weight makes the robot prefer explored space without refusing to explore;
-  * the costmap's inflation becomes the blockage probability, and cells closer
-    to an obstacle than the body's corner radius get blockage 1: still allowed
-    (a doorway may need it) but expensive, so wide aisles are crossed in the middle;
-  * the 4-connected staircase is shortcut wherever a straight line keeps the
-    corner radius clear, so the controller gets diagonal segments, not 90 deg steps.
+Unknown cells and obstacles are inflated by the enclosing cargo radius.
+Every smoothed segment must stay in the resulting known-free grid.
 """
 import math
 import os
@@ -65,22 +57,18 @@ class AStarPlanner(Node):
         super().__init__('astar_planner')
         self.cell = self.declare_parameter('cell_size', 0.2).value             # m per A* cell
         self.margin = self.declare_parameter('crop_margin', 12.0).value        # m around start/goal
-        self.padding = self.declare_parameter('clearance_padding', 0.1).value  # m beyond half-width
-        self.goal_snap = self.declare_parameter('goal_snap_radius', 1.0).value
-        # The controller never follows a path perfectly: allow this much heading error
-        # when deciding whether the outline fits through a gap.
-        self.heading_tol = math.radians(self.declare_parameter('heading_tolerance_deg', 8.0).value)
+        self.padding = self.declare_parameter('clearance_padding', .05).value
         nav_dir = find_navigation_dir(self.declare_parameter('navigation_path', '').value)
         sys.path.insert(0, nav_dir)
         from astar.a_star import plan_path                     # noqa: E402  (Yi's code)
         from common.cell_attributes import CellAttributeMap    # noqa: E402
+        from common.clearance import shortcut
+        self.shortcut = shortcut
         self.plan_path, self.CellAttributeMap = plan_path, CellAttributeMap
         self.get_logger().info(f"Using Yi's A* from {nav_dir}")
 
         self.costmap = None
-        self.half_width = 0.47
-        self.half_length = 0.56
-        self.corner_radius = 0.73
+        self.corner_radius = math.hypot(.56,.47)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, '/global_costmap/costmap', self.on_costmap, latched)
@@ -106,10 +94,8 @@ class AStarPlanner(Node):
             return
         width = float(np.linalg.norm(pts[1] - pts[0]))
         length = float(np.linalg.norm(pts[2] - pts[1]))
-        self.half_width = max(width / 2.0 - 0.05, 0.3)   # minus the costmap's footprint_padding
-        self.half_length = max(length / 2.0 - 0.05, 0.3)
-        # Radius swept by the corners when turning (base_link is near the centre).
-        self.corner_radius = max(math.hypot(width / 2.0, length / 2.0) - 0.05, self.half_width)
+        # ROS adds padding along both axes. The axle is 2 cm behind the body centre.
+        self.corner_radius = math.hypot(max(0.,width/2-.05), max(0.,length/2-.05)+.02)
 
     # ---------------------------------------------------------------- planning
     def robot_pose(self):
@@ -141,7 +127,7 @@ class AStarPlanner(Node):
             result.error_code = ComputePathToPose.Result.NO_VALID_PATH
             return result
         result.path = path
-        result.planning_time.nanosec = int((time.monotonic() - t0) * 1e9)
+        result.planning_time.sec, result.planning_time.nanosec = divmod(int((time.monotonic() - t0) * 1e9), 10**9)
         self.path_pub.publish(path)
         handle.succeed()
         return result
@@ -160,55 +146,32 @@ class AStarPlanner(Node):
         hi_x, hi_y = min(hi_x, cm.info.width), min(hi_y, cm.info.height)
         win = full[lo_y:hi_y, lo_x:hi_x]
 
-        # Downsample by k: a coarse cell takes the worst (max) fine cost; it is
-        # unknown only if all its fine cells are unknown.
+        # Every fine cell in a coarse planning cell must have been observed.
         k = max(1, int(round(self.cell / res)))
         h, w = win.shape[0] // k, win.shape[1] // k
+        if not h or not w:
+            raise NoPathInWindow('No observed map cells in search window')
         win = win[:h * k, :w * k]
         blocks = win.reshape(h, k, w, k).swapaxes(1, 2).reshape(h, w, k * k)
-        unknown = (blocks < 0).all(axis=2)
+        unknown = (blocks < 0).any(axis=2)
         cost = blocks.max(axis=2).clip(min=0)
         lethal = cost >= 100
         cell = res * k
 
-        # Cells closer to an obstacle than the body (or pallet) half-width are blocked.
-        # A small heading error swings the front corners sideways by about
-        # half_length * sin(error): negligible for the empty robot, but a 1.8 m long
-        # pallet that fits a 1.65 m doorway square-on (SHORT) gets stuck in it.
-        clearance = self.half_width + self.padding + self.half_length * math.sin(self.heading_tol)
-        dist = ndimage.distance_transform_edt(~lethal) * cell
-        # dist is measured between coarse cell centres, so the real gap can be up to
-        # half a cell narrower. Without this margin a 1.95 m doorway (CART) looked
-        # wide enough for the 1.8 m pallet, which needs 2.0 m.
-        quant = cell / 2.0
-        blocked = dist < clearance + quant
-        tight = dist < self.corner_radius + self.padding + quant   # corners could touch when turning
+        clearance = self.corner_radius + self.padding
+        padded_free = np.pad(~(lethal | unknown), 1, constant_values=False)
+        dist = ndimage.distance_transform_edt(padded_free)[1:-1,1:-1] * cell
+        blocked = dist < clearance + cell / math.sqrt(2)
 
         def to_cell(x, y):
-            return int((x - ox) / res - lo_x) // k, int((y - oy) / res - lo_y) // k
+            return math.floor(((x-ox)/res-lo_x)/k), math.floor(((y-oy)/res-lo_y)/k)
 
-        def free_near(c, radius):
-            """Nearest unblocked cell to c within radius (m), else None."""
-            cx, cy = c
-            r = int(math.ceil(radius / cell))
-            best = None
-            for dy in range(-r, r + 1):
-                for dx in range(-r, r + 1):
-                    x, y = cx + dx, cy + dy
-                    if 0 <= x < w and 0 <= y < h and not blocked[y, x]:
-                        d = dx * dx + dy * dy
-                        if best is None or d < best[0]:
-                            best = (d, (x, y))
-            return best[1] if best else None
-
-        start = free_near(to_cell(sx, sy), 1.0)        # the robot may sit inside the margin
-        goal = free_near(to_cell(gx, gy), self.goal_snap)
-        if start is None or goal is None:
-            raise RuntimeError('start or goal is inside an obstacle')
-
+        start, goal = to_cell(sx,sy), to_cell(gx,gy)
+        if any(not (0 <= x < w and 0 <= y < h) or blocked[y,x] for x,y in (start,goal)):
+            raise NoPathInWindow('Start or goal has insufficient known clearance')
         grid = np.where(blocked, 100, 0).astype(int).tolist()
         confidence = np.where(unknown, 0.0, 1.0)
-        blockage = np.where(blocked | unknown, 0.0, np.maximum(cost / 100.0, tight * 1.0))
+        blockage = np.where(blocked | unknown, 0.0, cost / 100.0)
         values = np.stack([confidence, blockage, np.zeros_like(blockage), np.zeros_like(blockage)],
                           axis=2).tolist()
         attributes = self.CellAttributeMap(w, h, values)
@@ -220,55 +183,14 @@ class AStarPlanner(Node):
         self.get_logger().info(f'A*: {len(cells)} cells on a {w}x{h} grid in '
                                f'{time.monotonic() - t0:.2f} s (clearance {clearance:.2f} m, '
                                f'corner radius {self.corner_radius:.2f} m)')
-        cells = self.shortcut(cells, ~tight & ~unknown, ~blocked & ~unknown)
+        cells = self.shortcut(cells, ~blocked)
         return self.to_path(cells, ox + lo_x * res, oy + lo_y * res, cell, goal_pose)
-
-    @staticmethod
-    def shortcut(cells, roomy, passable):
-        """Greedy line-of-sight smoothing: from each kept cell jump to the farthest
-        later cell whose straight segment stays on `roomy` cells (corners clear).
-        Where no roomy segment exists (a corridor narrower than the corner radius),
-        drive straight on `passable` cells (body clear) to the farthest cell that is
-        roomy again, so the next turn happens where the corners have room: a long
-        pallet cannot turn inside a narrow aisle. Only if there is no such cell
-        accept any passable one, so no 0.2 m staircase is left."""
-        def clear(a, b, ok):
-            n = max(abs(b[0] - a[0]), abs(b[1] - a[1]), 1) * 2
-            for i in range(n + 1):
-                x = round(a[0] + (b[0] - a[0]) * i / n)
-                y = round(a[1] + (b[1] - a[1]) * i / n)
-                if not ok[y, x]:
-                    return False
-            return True
-
-        last = len(cells) - 1
-
-        def farthest(i, ok, corner_ok=lambda j: True):
-            j = last
-            while j > i + 1 and not (clear(cells[i], cells[j], ok) and corner_ok(j)):
-                j -= 1
-            return j
-
-        def room_to_turn(j):               # the goal needs no turn after it
-            x, y = cells[j]
-            return j == last or roomy[y, x]
-
-        out, i = [cells[0]], 0
-        while i < len(cells) - 1:
-            j = farthest(i, roomy)
-            if j == i + 1:                 # no roomy segment: go straight on body clearance
-                j = farthest(i, passable, room_to_turn)
-                if j == i + 1 and not room_to_turn(j):   # no roomy cell ahead at all
-                    j = farthest(i, passable)
-            out.append(cells[j])
-            i = j
-        return out
 
     def to_path(self, cells, x0, y0, cell, goal_pose):
         # Cells are now the waypoints of straight segments; resample every 0.1 m so
         # the controller gets a dense path, and end exactly at the goal.
         corners = [(x0 + (c[0] + 0.5) * cell, y0 + (c[1] + 0.5) * cell) for c in cells]
-        corners[-1] = (goal_pose.pose.position.x, goal_pose.pose.position.y)
+        corners.append((goal_pose.pose.position.x, goal_pose.pose.position.y))
 
         path = Path()
         path.header.frame_id = 'map'
