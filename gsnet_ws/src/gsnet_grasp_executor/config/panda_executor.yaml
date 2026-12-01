@@ -1,0 +1,21 @@
+# '/**' (not 'grasp_executor:') on purpose: launch writes overrides such as execute:=false
+# as '/**' files, and rcl would otherwise let a node-specific key here win over them.
+/**:
+  ros__parameters:
+    arm_group: panda_arm
+    gripper_group: hand
+    ee_link: panda_hand
+    tcp_offset: 0.1034          # panda_hand -> fingertip centre
+    detect_service: /grasp_detector/detect_grasps
+    gripper_open_state: open
+    gripper_close_state: close
+    home_state: ready
+    pre_grasp_distance: 0.10
+    lift_distance: 0.10
+    gripper_max_width: 0.08
+    min_cartesian_fraction: 0.9
+    max_grasps_to_try: 10
+    velocity_scaling: 0.3
+    acceleration_scaling: 0.3
+    planning_time: 5.0
+    execute: true
