@@ -6,7 +6,8 @@ graspnetAPI), no ROS. The ROS node sends a sampled point cloud (camera frame,
 metres) and gets back GraspNet rows (Nx17), already collision-filtered,
 NMS'd and sorted best-first.
 
-  python gsnet_server.py --gsnet-root ~/gsnet_ros2_ws/third_party/graspness \
+  python gsnet_server.py            # finds <workspace>/third_party/graspness (or $GSNET_ROOT)
+  python gsnet_server.py --gsnet-root /path/to/graspness \
       --checkpoint np15000_graspness1e-1_bs4_lr1e-3_viewres_dataaug_fps_14D_epoch10.tar
 
   python gsnet_server.py --mock      # no GPU / no GSNet: plumbing test only
@@ -26,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 from gsnet_grasp import protocol  # noqa: E402
 from gsnet_grasp.backends import mock_grasps  # noqa: E402
+from gsnet_grasp.paths import graspness_root  # noqa: E402
 
 
 class GSNet:
@@ -118,7 +120,7 @@ def serve(model, host, port):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--gsnet-root", default=os.path.expanduser("~/gsnet_ros2_ws/third_party/graspness"))
+    ap.add_argument("--gsnet-root", default=None, help="default: $GSNET_ROOT or <workspace>/third_party/graspness")
     ap.add_argument("--checkpoint", default="np15000_graspness1e-1_bs4_lr1e-3_viewres_dataaug_fps_14D_epoch10.tar")
     ap.add_argument("--seed-feat-dim", type=int, default=512)
     ap.add_argument("--voxel-size", type=float, default=0.005)
@@ -127,7 +129,7 @@ def main():
     ap.add_argument("--port", type=int, default=50051)
     ap.add_argument("--mock", action="store_true", help="serve fake top-down grasps (no GSNet needed)")
     a = ap.parse_args()
-    model = Mock() if a.mock else GSNet(a.gsnet_root, a.checkpoint, a.seed_feat_dim, a.voxel_size, a.device)
+    model = Mock() if a.mock else GSNet(a.gsnet_root or graspness_root(), a.checkpoint, a.seed_feat_dim, a.voxel_size, a.device)
     serve(model, a.host, a.port)
 
 

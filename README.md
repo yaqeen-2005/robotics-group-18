@@ -17,6 +17,10 @@ This larger test warehouse adds varied cargo, moving people/forklift, spill
 reporting, controlled blockages and a pallet output bay. See the
 [integration run guide and interfaces](webots/INTEGRATION_TEST.md).
 
+Arm grasping (GSNet 6-DoF grasp detection + MoveIt 2) lives in its own colcon
+workspace, [`gsnet_ws/`](gsnet_ws/README.md), separate from the Nav2 workspace
+in `ros2_ws/`.
+
 ## Current implementation
 
 - Compact warehouse with a narrow shortcut, wide alternative, shelves and stands.

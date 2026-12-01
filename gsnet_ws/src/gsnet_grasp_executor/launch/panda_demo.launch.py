@@ -19,6 +19,14 @@ from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
 
+def _example_mask():
+    from gsnet_grasp.paths import example_data
+    try:
+        return example_data("workspace_mask.png")
+    except FileNotFoundError:
+        return ""
+
+
 def generate_launch_description():
     panda_share = get_package_share_directory("moveit_resources_panda_moveit_config")
     exec_share = get_package_share_directory("gsnet_grasp_executor")
@@ -48,8 +56,7 @@ def generate_launch_description():
         DeclareLaunchArgument("target_frame", default_value="world",
                               description="frame the detector reports grasps in (must be MoveIt's planning frame)"),
         DeclareLaunchArgument("max_width", default_value="0.08", description="Panda hand opening [m]"),
-        DeclareLaunchArgument("mask_image", default_value=os.path.expanduser(
-            "~/gsnet_ros2_ws/third_party/graspness/doc/example_data/workspace_mask.png"),
+        DeclareLaunchArgument("mask_image", default_value=_example_mask(),
             description="workspace mask for the replayed example scene; '' to disable"),
     ]
 

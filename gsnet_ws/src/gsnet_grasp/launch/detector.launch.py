@@ -18,7 +18,17 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration as LC
 from launch_ros.actions import Node
 
-EXAMPLE_DEPTH = os.path.expanduser("~/gsnet_ros2_ws/third_party/graspness/doc/example_data/depth.png")
+from gsnet_grasp.paths import example_data
+
+
+def _example(name):
+    try:
+        return example_data(name)
+    except FileNotFoundError:
+        return ""  # only needed for replay:=true
+
+
+EXAMPLE_DEPTH = _example("depth.png")
 
 
 def generate_launch_description():

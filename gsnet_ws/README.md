@@ -1,5 +1,7 @@
 # GSNet → ROS 2 → MoveIt 2 抓取
 
+> 本目录是 Nav2 项目里独立的 colcon 工作空间，和 `../ros2_ws`（Nav2）分开编译、互不影响。
+
 把小五教程里的 GSNet（graspness，ICCV 2021）6-DoF 抓取检测包装成 ROS 2 Jazzy 节点，并用 MoveIt 2 执行抓取。
 
 ```
@@ -24,13 +26,14 @@ MinkowskiEngine / pointnet2 / knn CUDA 扩展对 PyTorch、CUDA、gcc 版本很�
 | `gsnet_grasp` | `grasp_detector` 节点、`depth_replay`（无相机测试）、`camera_pose_tf`（手眼标定 → 静态 TF）、`server/gsnet_server.py` |
 | `gsnet_grasp_executor` | `grasp_executor`（C++，MoveGroupInterface）、Panda 仿真演示 launch |
 
-GSNet 原始代码放在 `third_party/graspness`（不进 git）。
+GSNet 原始代码和权重放在 `gsnet_ws/third_party/graspness`（不进 git，从课程资料 `graspness(copy).rar` 解压）。
+代码会自动在上级目录里找 `third_party/graspness`；放在别处时设置环境变量 `GSNET_ROOT`。
 
 ## 编译
 
 ```bash
 sudo apt install ros-jazzy-moveit ros-jazzy-moveit-resources-panda-moveit-config
-cd ~/gsnet_ros2_ws && source /opt/ros/jazzy/setup.bash
+cd gsnet_ws && source /opt/ros/jazzy/setup.bash   # 在仓库根目录下
 colcon build --symlink-install && source install/setup.bash
 ```
 
@@ -48,8 +51,7 @@ ros2 service call /grasp_executor/pick std_srvs/srv/Trigger
 终端 1（GSNet 环境，非 ROS 环境）：
 
 ```bash
-python ~/gsnet_ros2_ws/src/gsnet_grasp/server/gsnet_server.py \
-    --gsnet-root ~/gsnet_ros2_ws/third_party/graspness
+python src/gsnet_grasp/server/gsnet_server.py   # 在 gsnet_ws/ 下运行
 ```
 
 终端 2：

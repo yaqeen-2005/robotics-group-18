@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 from gsnet_grasp import geometry as g  # noqa: E402
 from gsnet_grasp.backends import RemoteBackend  # noqa: E402
+from gsnet_grasp.paths import example_data  # noqa: E402
 
 # doc/example_data/meta.mat (RealSense D435 split of GraspNet-1Billion)
 FX, FY, CX, CY, SCALE = 631.54864502, 631.20751953, 638.43517329, 366.49904066, 1000.0
@@ -25,14 +26,14 @@ FX, FY, CX, CY, SCALE = 631.54864502, 631.20751953, 638.43517329, 366.49904066, 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default=os.path.expanduser(
-        "~/gsnet_ros2_ws/third_party/graspness/doc/example_data"))
+    ap.add_argument("--data", default=None, help="default: <graspness>/doc/example_data")
     ap.add_argument("--port", type=int, default=50051)
     ap.add_argument("--max-grasps", type=int, default=10)
     ap.add_argument("--collision-thresh", type=float, default=0.01)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save", default="", help="optional .npy to save the returned rows")
     a = ap.parse_args()
+    a.data = a.data or example_data()
 
     depth = np.array(Image.open(os.path.join(a.data, "depth.png")))
     mask_img = np.array(Image.open(os.path.join(a.data, "workspace_mask.png"))).astype(bool)
