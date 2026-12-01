@@ -1,5 +1,6 @@
 """Trial-only facility observer. Never sends a waypoint, pose or map to the AMR."""
 import json
+from collections import Counter
 import math
 import os
 from pathlib import Path
@@ -140,10 +141,12 @@ while sim.step(facility.step_ms) != -1:
             injected = True
     delivered = facility.dispatch.deliveries
     if facility.parked_after>=target and math.dist(robot_xy,CFG['parking'])<.35 and (
-            not spill_trial or facility.recovery.epoch > 0):
+            not spill_trial or facility.recovery.spill_rescues > 0):
         reason = 'delivered and returned to parking'
         break
-    stopped = facility.mission.startswith('Stopped')
+    stopped = facility.mission.startswith('Stopped') and not facility.recovery.pending
+    if stopped and facility.recovery.reset_count and facility.now<facility.recovery.reset_cooldown:
+        stopped=False  # allow checkpoint acknowledgement and mission resumption
     if case=='no-route' and stopped and (abs(facility.motion['wheel_m_s'])>=.02 or math.hypot(*facility.body.getVelocity()[:2])>=.03):
         stopped = False  # allow the measured chassis to settle after the stop command
     if stopped or facility.now >= limit:
@@ -228,9 +231,13 @@ if case:
         checks['no_wet_reentry'] = bool(restores) and not any(e['event']=='wheel_surface' and
             e['time']>restores[0] and (e['left_wet'] or e['right_wet']) for e in events)
     passed = passed and all(checks.values())
+with (facility.out/'events.jsonl').open() as stream:
+    counts = Counter(json.loads(line)['event'] for line in stream)
+interventions = {name:counts[name] for name in ('traffic_relocated','robot_stuck_reset','spill_rescued')}
 result = dict(passed=passed, reason=reason, delivered=delivered,
+              interventions=interventions, unassisted=not any(interventions.values()),
               requested_deliveries=target, comparison=os.getenv('G18_COMPARISON','full'),
-              spill_trial=spill_trial, recovered=facility.recovery.epoch, collisions=collisions,
+              spill_trial=spill_trial, recovered=counts['spill_rescued'], collisions=collisions,
               seconds=facility.now, seed=facility.seed)
 if case:
     result.update(scenario=case,profile=os.environ['G18_TRIAL_PROFILE'],dock=os.environ['G18_TRIAL_DOCK'],

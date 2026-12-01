@@ -39,6 +39,8 @@ Use D01 for the direct-route comparison. Repeat with `--dock D02` to change the 
 
 ## Matched runs and analysis
 
+Record `traffic_rerouted` as an ordinary avoidance manoeuvre. The trial summary counts `traffic_relocated`, `robot_stuck_reset` and `spill_rescued` under `interventions`. Report deliveries that required any of these separately from unaided deliveries. The spill experiment specifically requires one assisted recovery. The distance evaluator excludes jumps when the AMR is restored to a checkpoint.
+
 ```powershell
 python webots/tools/compact_experiments.py --suite all
 python webots/tools/compact_experiments.py --suite handling --seeds 18000 18001 --run

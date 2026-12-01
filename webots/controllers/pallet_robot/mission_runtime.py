@@ -190,6 +190,13 @@ class MissionRuntime:
                 self.recovering_ros = True
             self.recovery_epoch = p['recovery_epoch']
             self.mission.invalidate()
+            if self.mission.phase=='Stopped' and p['autonomous'] and not self.pose_lost:
+                self.blocked_since=None
+                self.path_failures=0
+                if self.mission.failed_phase=='Return to parking' and not p['carried_order']:
+                    self.mission.phase_to('Return to parking',now)
+                else:
+                    self.mission.resume(p,self.mapper.pose,now)
             self.survey = None
             self.next_grid = 0.
         if takeover and p['autonomous'] and self.rejected_epoch != p['mode_epoch']:
@@ -310,7 +317,8 @@ class MissionRuntime:
                                lift_moving=moving,safety_stop=req.stop)
         job = self.mission.job
         if now>=self.next_send or self.mission.phase != self.last_phase:
-            detail = 'Spill reported; recovering' if pending else self.mission.detail
+            detail = ('Recovering from standstill' if p['recovery_pending']=='stuck_reset' else
+                      'Spill reported; recovering' if pending else self.mission.detail)
             title = ' / '.join(filter(None,(self.mission.phase,job['id'] if active and job else '',detail)))
             extra = {}
             if self.survey and now >= self.next_preview:

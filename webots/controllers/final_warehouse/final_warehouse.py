@@ -11,6 +11,7 @@ from controller import Supervisor
 from layout import CFG, EMPTY_RADIUS, GATE_COIL, PERSON_RADIUS, PROFILES, ROOT, SEAT_Z, SLATS, SLAT_HEIGHT, TRUCK_RADIUS, camera_view, gates
 from operations import Dispatch, Gate, Spills
 from traffic import make_traffic
+from traffic_recovery import TrafficRecovery
 from layout import wet_tyres, use_compact_layout, DEMONSTRATIONS
 from pathlib import Path
 from spill_recovery import SpillRecovery
@@ -39,6 +40,7 @@ class Facility:
                 self.spills.report("spill_1",True)
         self.gates = [Gate(spec, self.seed + 100 + index) for index,spec in enumerate(gates())]
         self.trucks, self.people = make_traffic(self.seed)
+        self.traffic_recovery = TrafficRecovery()
         self.nodes, self.fields, self.last = {}, {}, {}
         self.body = self.node('TRANSPORT_ROBOT')
         self.tyres=[self.body.getField(side+'TyreMaterial') for side in ('left','right')]
@@ -252,6 +254,9 @@ class Facility:
                                                stock_position=truck.cargo)
         for person in self.people:
             person.step(self.dt,robot,self.trucks,self.gates,[other.pos for other in self.people if other is not person],horizontal+stock,enabled=self.traffic_enabled)
+        if self.traffic_enabled:
+            self.traffic_recovery.update(self.now,robot,self.people,self.trucks,horizontal,self.gates,
+                [self.spills.sites[k] for k in self.spills.present],self.log)
         for truck in self.trucks:
             ident=truck.spec['id']; self.put(ident,'translation',(*truck.pos,0)); self.put(ident,'rotation',(0,0,1,truck.yaw),'Rotation')
             self.put(ident+'_FORKS','translation',(0,0,truck.forks)); self.put(ident+'_STOCK','translation',truck.cargo)

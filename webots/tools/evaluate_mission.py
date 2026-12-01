@@ -17,7 +17,7 @@ def evaluate(folder):
     truth = [r for r in rows('results/final/*/ground_truth.csv') if r['id']=='TRANSPORT_ROBOT']
     events_path, = folder.glob('results/final/*/events.jsonl')
     events = [json.loads(line) for line in events_path.read_text().splitlines()]
-    recoveries = [e['time'] for e in events if e['event']=='spill_rescued']
+    recoveries = [e['time'] for e in events if e['event'] in ('spill_rescued','robot_stuck_reset')]
     autonomous = [r for r in motion if r['phase']!='Manual']
     stamps = [float(r['time_s']) for r in autonomous]
     err, angles, previous = [], [], None

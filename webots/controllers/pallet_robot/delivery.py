@@ -59,6 +59,7 @@ class Delivery:
             raise ValueError('Unknown G18_COMPARISON mode')
         self.mode = mode
         self.phase = 'Manual'
+        self.failed_phase = None
         self.job = None
         self.detail = ''
         self.path = []
@@ -124,6 +125,8 @@ class Delivery:
         return Request(stop=True)
 
     def fail(self, text, now):
+        if self.phase!='Stopped':
+            self.failed_phase=self.phase
         response = self.phase_to('Stopped',now)
         self.detail = text
         return response
