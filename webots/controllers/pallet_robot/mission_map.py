@@ -48,17 +48,28 @@ class TrackedMap(LiveMapper):
         if not self.history or now - self.history[-1][0] >= .064 - 1e-6:
             self.history.append((now, self.pose))
 
-    def observe(self, now, scans):
+    def observe(self, now, scans, *, dynamic_indices=None):
         if now - self.last_scan < .42:
             return False
         moved = (self.last_pose is not None and (math.dist(self.pose[:2], self.last_pose[:2]) > .12
                  or abs(math.remainder(self.pose[2]-self.last_pose[2], math.tau)) > .08))
         if moved:
-            self.pose = self.align(self.pose, scans[0])
+            # Dynamic returns are not stable scan-matching landmarks.
+            align_scan = scans[0]
+            if dynamic_indices:
+                align_scan = list(align_scan)
+                for index in dynamic_indices:
+                    align_scan[index] = math.inf
+            self.pose = self.align(self.pose, align_scan)
         undo = {}
+        moving_hits, all_free, all_hits = set(), set(), set()
         self.observations.clear()
-        for device, scan in zip(self.scanners,scans):
-            free, hits = device.update(self.pose, scan, clear_to_max=True, undo=undo)
+        for index, (device, scan) in enumerate(zip(self.scanners,scans)):
+            free, hits = device.update(self.pose, scan, clear_to_max=True, undo=undo,
+                dynamic_indices=(dynamic_indices or ()) if index == 0 else (),
+                dynamic_hits=moving_hits)
+            all_free.update(free)
+            all_hits.update(hits)
             self.observations.update(dict.fromkeys(free, False))
             self.observations.update(dict.fromkeys(hits, True))
         # The occupied chassis is itself evidence of a traversed patch of floor.
@@ -70,6 +81,9 @@ class TrackedMap(LiveMapper):
                     pt = cx+dx, cy+dy
                     undo.setdefault(pt, self.grid.evidence.get(pt))
                     self.grid.evidence[pt] = -8
+                    all_free.add(pt)
+        if dynamic_indices is not None or self.grid.dynamic_cells:
+            self.grid.update_dynamic_layer(now, all_free, all_hits, moving_hits)
         self.journal.append((now, undo))
         self.frames += 1
         self.last_scan, self.last_pose = now, self.pose
@@ -97,7 +111,8 @@ class TrackedMap(LiveMapper):
 class SurveyGrid:
     """Planning snapshot bounded by observations, with a separately updated spill mask."""
     def __init__(self, mapper, spills, risks=None, traffic=None):
-        evidence = mapper.evidence
+        evidence = (mapper.planning_evidence() if hasattr(mapper, 'planning_evidence')
+                    else mapper.evidence)
         keys = np.asarray(list(evidence), dtype=int)
         self.res = mapper.resolution
         self.origin = keys.min(axis=0) - 2

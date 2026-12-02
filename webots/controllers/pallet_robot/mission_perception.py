@@ -62,7 +62,49 @@ class EncounterMap:
             self.store.record_event(kind,'AMR01',self.run,self.run,point(*cell),task_id=job)
             apply_new_events(self.store,self.attributes,self.run)
 
-    def observe(self, now, mapper, frame, job, front_ranges=None):
+    def camera_sample(self, now, frame, front_ranges=None):
+        """Associate current camera boxes with current front-scan returns.
+
+        Keep the existing narrow centre-bearing association for risk events.
+        Require stronger range support before withholding a static map hit.
+        """
+        if not self.detector:
+            return None
+        image = self.camera.getImage()
+        if not image:
+            return None
+        width, height = self.camera.getWidth(), self.camera.getHeight()
+        bgr = np.frombuffer(image,np.uint8).reshape(height,width,4)[:,:,:3].copy()
+        ranges = np.asarray(frame.ranges_m if front_ranges is None else front_ranges)
+        angles = np.asarray(frame.angles_rad)
+        matches, indices = [], set()
+        for detection in self.detector.detect(bgr):
+            query = detection.to_lidar_query(width,self.camera.getFov(),now)
+            bearing = query['bearing_radians']
+            near = (abs(angles-bearing)<.045) & np.isfinite(ranges)
+            support = ranges[near]
+            if not support.size:
+                continue
+            r = float(np.median(support))
+            if not 1.5 <= r <= 4.:
+                continue
+            matches.append((bearing,r))
+            # Require at least two agreeing centre rays, then tag only
+            # depth-consistent rays inside the box and within a narrow angle.
+            # Never suppress every return in the box or anything behind it.
+            consistent = near & (abs(ranges-r)<=.18)
+            if np.count_nonzero(consistent)>=2:
+                left, _, right, _ = query['box_xyxy']
+                focal = width/(2*math.tan(self.camera.getFov()/2))
+                lo = math.atan((width/2-right)/focal)
+                hi = math.atan((width/2-left)/focal)
+                selected = ((angles>=lo) & (angles<=hi) &
+                            (abs(angles-bearing)<=.18) & np.isfinite(ranges) &
+                            (abs(ranges-r)<=.18))
+                indices.update(int(i) for i in np.flatnonzero(selected))
+        return matches, indices
+
+    def observe(self, now, mapper, frame, job, front_ranges=None, camera_sample=None):
         pose = mapper.pose
         pos = self.cell(pose[:2])
         if self.inside(pos) and pos != self.last_cell:
@@ -92,25 +134,15 @@ class EncounterMap:
         if not self.detector or now < self.next_camera:
             return
         self.next_camera = now + 1.
-        image = self.camera.getImage()
-        if not image:
+        if camera_sample is None:
+            camera_sample = self.camera_sample(now, frame, front_ranges)
+        if camera_sample is None:
             return
-        width, height = self.camera.getWidth(), self.camera.getHeight()
-        bgr = np.frombuffer(image,np.uint8).reshape(height,width,4)[:,:,:3].copy()
+        associated, _ = camera_sample
         ranges = np.asarray(frame.ranges_m if front_ranges is None else front_ranges)
-        angles = np.asarray(frame.angles_rad)
-        # Camera and LiDAR face forward, separated by 13 cm in x. Require
-        # actual range support for the horizontal extent of each person box.
         matches = []
         blocking = []
-        for detection in self.detector.detect(bgr):
-            bearing = detection.to_lidar_query(width,self.camera.getFov(),now)['bearing_radians']
-            support = ranges[(abs(angles-bearing)<.045) & np.isfinite(ranges)]
-            if not support.size:
-                continue
-            r = float(np.median(support))
-            if not 1.5 <= r <= 4.:
-                continue
+        for bearing, r in associated:
             x, y = .52+r*math.cos(bearing), r*math.sin(bearing)
             c, s = math.cos(pose[2]), math.sin(pose[2])
             cell = self.cell((pose[0]+c*x-s*y,pose[1]+s*x+c*y))

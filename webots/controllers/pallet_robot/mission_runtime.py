@@ -39,6 +39,10 @@ class MissionRuntime:
                     rays.append((index,ray))
             self.seam_sensors.append(rays)
         self.geometry_trial = Path(robot.getWorldPath()).stem=='demo_clearance'
+        # Same mapping for baseline and adaptive runs in the traffic demo.
+        # Native planner only; do not change the ROS or other demonstrations.
+        self.dynamic_mapping = (Path(robot.getWorldPath()).stem=='demo_adaptive_traffic'
+                                and navigation is None)
         self.navigation = navigation
         self.camera = robot.getDevice('dock_camera')
         self.camera.enable(step*4)
@@ -82,6 +86,12 @@ class MissionRuntime:
         self.traffic_person_stop = False
         if self.traffic:
             print('[Adaptive traffic] Live learning enabled; logs:',self.out,flush=True)
+        if self.dynamic_mapping:
+            print('[Dynamic mapping] Camera-associated temporary obstacle layer enabled',flush=True)
+            self.dynamic_log = self.out/'dynamic_mapping.csv'
+            with self.dynamic_log.open('w',newline='',encoding='utf-8') as stream:
+                csv.writer(stream).writerow(('time_s','tagged_beams','dynamic_hit_cells',
+                    'cleared_cells','active_cells','unconfirmed_cells','static_overlap_cells'))
 
     def send(self, **fields):
         self.tx.send(json.dumps(fields,allow_nan=False).encode())
@@ -249,11 +259,22 @@ class MissionRuntime:
                     scan[index] = reading
         scans = (*axial,*(s.getRangeImage() for s in self.sides))
         changed = False
+        camera_sample = None
         if not pending and not self.pose_lost and any(math.isfinite(r) for scan in scans for r in scan):
-            changed = self.mapper.observe(now,scans)
+            dynamic_indices = None
+            if self.dynamic_mapping and active and now-self.mapper.last_scan>=.42:
+                camera_sample = self.risks.camera_sample(now,frame,scans[0])
+                if camera_sample is not None:
+                    dynamic_indices = camera_sample[1]
+            changed = self.mapper.observe(now,scans,dynamic_indices=dynamic_indices)
+            if changed and self.dynamic_mapping and active:
+                grid = self.mapper.grid
+                summary = (grid.dynamic_scan_summary if grid.dynamic_time==now else (0,0,0,0,0))
+                with self.dynamic_log.open('a',newline='',encoding='utf-8') as stream:
+                    csv.writer(stream).writerow((round(now,3),len(dynamic_indices or ()),*summary))
         if changed and active:
             self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None,
-                               front_ranges=scans[0])
+                               front_ranges=scans[0],camera_sample=camera_sample)
         reports = tuple(site['id'] for site in p['reported_spills'])
         if reports != self.last_spills:
             # Recheck the next segment on the updated grid. A report on the
