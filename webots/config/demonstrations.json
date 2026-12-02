@@ -757,5 +757,89 @@
       }
     ],
     "repeat_sequence": true
+  },
+  "demo_adaptive_traffic": {
+    "title": "Adaptive traffic learning laboratory",
+    "hall": [
+      24,
+      18
+    ],
+    "lanes_y": [
+      -5.4
+    ],
+    "feed_x": -8.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Returns",
+        "at": [
+          -7,
+          6.2
+        ],
+        "entry": 1
+      }
+    ],
+    "parking": [
+      -3.9,
+      -6.6
+    ],
+    "crossings": [
+      {
+        "id": "SHORT",
+        "x": -3.9,
+        "w": 3.6,
+        "mode": "open"
+      },
+      {
+        "id": "BYPASS",
+        "x": 2.0,
+        "w": 3.6,
+        "mode": "open"
+      }
+    ],
+    "sequence": [
+      "standard",
+      "standard",
+      "standard",
+      "standard",
+      "standard",
+      "standard",
+      "standard",
+      "standard"
+    ],
+    "people": [
+      {
+        "id": "WRK_1",
+        "start": [
+          -3.9,
+          -1.4
+        ],
+        "zone": [
+          -5.0,
+          -2.8,
+          -3.0,
+          3.0
+        ],
+        "speed": 0.65
+      },
+      {
+        "id": "WRK_2",
+        "start": [
+          -5.2,
+          -2.8
+        ],
+        "zone": [
+          -6.1,
+          -1.9,
+          -3.8,
+          -1.2
+        ],
+        "speed": 0.72
+      }
+    ],
+    "trucks": [],
+    "spills": [],
+    "partitions": [],
+    "furniture": []
   }
 }
