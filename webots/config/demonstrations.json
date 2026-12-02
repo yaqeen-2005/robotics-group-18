@@ -682,5 +682,80 @@
       }
     ],
     "wet": true
+  },
+  "demo_maze": {
+    "title": "Continuous maze navigation",
+    "hall": [
+      24,
+      18
+    ],
+    "lanes_y": [
+      -5.5,
+      -1.5
+    ],
+    "feed_x": -8.2,
+    "docks": [
+      {
+        "id": "D01",
+        "name": "Maze receiving",
+        "at": [
+          8.2,
+          -5.5
+        ],
+        "entry": -1
+      }
+    ],
+    "parking": [
+      -5.1,
+      -7.2
+    ],
+    "crossings": [],
+    "sequence": [
+      "standard",
+      "standard"
+    ],
+    "people": [],
+    "trucks": [],
+    "spills": [],
+    "furniture": [],
+    "partitions": [
+      {
+        "id": "maze_divider",
+        "axis": "y",
+        "at": 3.2,
+        "span": [
+          -9,
+          4.5
+        ]
+      },
+      {
+        "id": "maze_branch_a",
+        "axis": "x",
+        "at": -3.5,
+        "span": [
+          -4,
+          3.2
+        ]
+      },
+      {
+        "id": "maze_branch_b",
+        "axis": "x",
+        "at": 0.5,
+        "span": [
+          -4,
+          3.2
+        ]
+      },
+      {
+        "id": "maze_branch_c",
+        "axis": "x",
+        "at": 4.5,
+        "span": [
+          -4,
+          3.2
+        ]
+      }
+    ],
+    "repeat_sequence": true
   }
 }

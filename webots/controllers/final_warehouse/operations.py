@@ -119,7 +119,7 @@ class Job:
 
     def public(self):
         cargo = PROFILES[self.profile]
-        return dict(**({'sequence_rank':self.lane} if CFG.get('sequence') else {}), id=self.ident, profile=self.profile, status=self.phase, station=f'P{self.lane + 1:02}',
+        return dict(**({'sequence_rank':self.lane} if CFG.get('sequence') and not CFG.get('repeat_sequence') else {}), id=self.ident, profile=self.profile, status=self.phase, station=f'P{self.lane + 1:02}',
                     pickup=list(self.pickup), destination=self.dock['id'], dropoff=list(self.dock['at']),
                     deck_size_m=cargo['deck_size'], mass_kg=cargo['mass_kg'], handling=cargo['handling'])
 
@@ -141,9 +141,10 @@ class Dispatch:
             return None
         sequence = CFG.get('sequence')
         if sequence:
-            if self.serial >= len(sequence) or (len(self.jobs)>1 and lane in self.issued_lanes):
+            repeat = CFG.get('repeat_sequence', False)
+            if not repeat and (self.serial >= len(sequence) or (len(self.jobs)>1 and lane in self.issued_lanes)):
                 return None
-            profile = sequence[lane if len(self.jobs)>1 else self.serial]
+            profile = sequence[lane if len(self.jobs)>1 else self.serial % len(sequence)]
             self.serial += 1
             self.issued_lanes.add(lane)
             self.jobs[lane] = Job(self.serial,lane,profile,CFG['docks'][0],CFG['dispatch']['x'])
@@ -196,7 +197,7 @@ class Dispatch:
         if job.transparency < 1.:
             return False
         self.jobs[job.lane] = None
-        self.due[job.lane] = now + CFG['dispatch']['feed_delay_s']
+        self.due[job.lane] = now + (0 if CFG.get('repeat_sequence') else CFG['dispatch']['feed_delay_s'])
         return True
 
 
