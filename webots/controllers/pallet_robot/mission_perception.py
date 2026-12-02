@@ -34,6 +34,8 @@ class EncounterMap:
         self.next_camera = 0.
         self.detector = self.human = self.door = None
         self.person_until = -1.
+        self.person_block_xy = None
+        self.traffic_sample_time = -math.inf
         try:
             import torch
             from models.human_detection import HumanDetector
@@ -100,6 +102,7 @@ class EncounterMap:
         # Camera and LiDAR face forward, separated by 13 cm in x. Require
         # actual range support for the horizontal extent of each person box.
         matches = []
+        blocking = []
         for detection in self.detector.detect(bgr):
             bearing = detection.to_lidar_query(width,self.camera.getFov(),now)['bearing_radians']
             support = ranges[(abs(angles-bearing)<.045) & np.isfinite(ranges)]
@@ -116,7 +119,13 @@ class EncounterMap:
                 self.store.record_human_detection('AMR01',self.run,self.run,cell,distance=r,task_id=job)
                 if r < 2.1 and abs(bearing) < .65:
                     self.person_until = now + 1.15
+                    blocking.append((r, (pose[0]+c*x-s*y, pose[1]+s*x+c*y)))
+        if blocking:
+            self.person_block_xy = min(blocking)[1]
         valid = ranges[np.isfinite(ranges)]
+        # A successful camera inference with usable range data supports a traffic observation.
+        if valid.size:
+            self.traffic_sample_time = now
         r = min(matches)[0] if matches else float(valid.min()) if valid.size else math.inf
         self.history.append((bool(matches),math.isfinite(r),min(1.,r/7.),1.5<=r<=7.))
         if matches:

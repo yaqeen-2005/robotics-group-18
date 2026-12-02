@@ -80,6 +80,25 @@ class Delivery:
         self.progress_replanned = False
         self.rng = random.Random(18)
         self.detour = None
+        self.frontier_cooldowns = []
+        self.frontier_leg_key = None
+        self.traffic_avoid = []
+        self.traffic_avoid_key = None
+
+    def traffic_leg(self):
+        return (self.job['id'] if self.job else '', self.phase)
+
+    def persistent_frontiers(self, survey):
+        return (getattr(survey, "traffic", None) is not None
+                and self.phase in ("Travel to pickup", "Travel to delivery", "Return to parking"))
+
+    def route_avoidance(self):
+        options = {}
+        if self.frontier_cooldowns:
+            options['frontier_avoid'] = self.frontier_cooldowns
+        if self.traffic_avoid:
+            options['traffic_avoid'] = self.traffic_avoid
+        return options
 
     def remember_blockage(self, pose, target, radius, now, survey):
         # Temporarily exclude a short stretch of the attempted approach. Measure
@@ -90,10 +109,70 @@ class Delivery:
         if length < .01:
             return
         heading = math.atan2(dy,dx)
+        # A recent camera-confirmed person in the approach is not a wall.
+        # Commit to avoiding this region for this travel leg, not just a frontier.
+        risks = getattr(survey, 'risks', None)
+        person = getattr(risks, 'person_block_xy', None)
+        if (getattr(survey, 'traffic', None) is not None
+                and self.phase in ('Travel to pickup', 'Travel to delivery', 'Return to parking')
+                and person is not None and now < risks.person_until
+                and math.dist((x,y),person) <= 3.5
+                and (person[0]-x)*dx+(person[1]-y)*dy > 0):
+            key = self.traffic_leg()
+            if key != self.traffic_avoid_key:
+                self.traffic_avoid.clear()
+                self.traffic_avoid_key = key
+            # Merge repeat detections of the same blocked approach.
+            self.traffic_avoid = [item for item in self.traffic_avoid
+                                  if math.dist(item[0],person) > 2.]
+            self.traffic_avoid.append((tuple(person), heading, now+120.))
+            self.detour = None
+            # Keep other failed frontiers; a new pedestrian must not erase them.
+            if self.frontier and self.last_frontier is not None:
+                self.remember_frontier(pose, target, radius, now, survey)
+            print(f'[Adaptive traffic] Traffic route exclusion: {person}; '
+                  f'leg={key}; retry only if no alternative after 120s',flush=True)
+            return
         reach = max(radius+.6, min(length, 1.5))
         while reach < length and survey.clear((x,y),(x+reach*dx/length,y+reach*dy/length),radius):
             reach += .4
-        self.detour = ((x+reach*dx/length,y+reach*dy/length),heading,now+22.)
+        blocked = (x+reach*dx/length,y+reach*dy/length)
+        self.detour = (blocked,heading,now+22.)
+        # An abandoned frontier is not a completed observation. Remember it
+        # separately, in world coordinates, even if we never reached it.
+        if self.frontier and self.last_frontier is not None and getattr(survey,'traffic',None) is not None:
+            self.remember_frontier(pose, target, radius, now, survey)
+
+    def remember_frontier(self, pose, target, radius, now, survey):
+        x,y = pose[:2]
+        dx,dy = target[0]-x,target[1]-y
+        length = math.hypot(dx,dy)
+        if length < .01 or self.last_frontier is None:
+            return
+        heading = math.atan2(dy,dx)
+        # Place the exclusion ahead of the chassis; the mask permits outward retreat.
+        reach = max(radius+.6, min(length,1.5))
+        blocked = (x+reach*dx/length,y+reach*dy/length)
+        frontier = tuple(self.last_frontier)
+        persistent = self.persistent_frontiers(survey)
+        if persistent:
+            key = self.traffic_leg()
+            if self.frontier_leg_key != key:
+                self.frontier_cooldowns.clear()
+                self.frontier_leg_key = key
+            # Avoid every failed approach, not just the most recent one. Merge
+            # only genuinely overlapping target AND approach locations.
+            if not any(math.dist(frontier,f)<1. and math.dist(blocked,b)<1.
+                       for f,b,_ in self.frontier_cooldowns):
+                self.frontier_cooldowns.append((frontier,blocked,now+120.))
+                print(f'[Adaptive traffic] Frontier committed exclusion: {frontier}, approach {blocked}; leg={key}',flush=True)
+            self.detour = None
+        else:
+            self.detour = (blocked,heading,now+22.)
+            self.frontier_cooldowns = [item for item in self.frontier_cooldowns
+                if item[2] > now and math.dist(item[0],frontier) >= 2.5]
+            self.frontier_cooldowns.append((frontier,blocked,now+60.))
+            print(f'[Adaptive traffic] Frontier cooldown: {frontier}, blocked approach {blocked}; 60s',flush=True)
 
     def geometry(self, job):
         if self.mode == 'fixed':
@@ -115,9 +194,15 @@ class Delivery:
 
     def phase_to(self, phase, now):
         self.phase, self.since, self.detail = phase, now, ''
+        if phase != 'Stopped' and self.traffic_leg() != self.traffic_avoid_key:
+            self.traffic_avoid.clear()
+            self.traffic_avoid_key = None
         self.invalidate()
         self.goal = self.last_frontier = None
         self.detour = None
+        if phase != 'Stopped' and self.traffic_leg() != self.frontier_leg_key:
+            self.frontier_cooldowns.clear()
+            self.frontier_leg_key = None
         self.visited.clear()
         self.progress_pose = None
         self.aligned = False
@@ -150,7 +235,7 @@ class Delivery:
         pickup, drop = approach(job,True), approach(job,False)
         for start,goal,cargo in ((pose[:2],pickup,None),(pickup,drop,job)):
             speed = CARGO_PROFILES[self.speed_profile(cargo)].max_speed
-            route,known = survey.route(start,goal,self.geometry(cargo),explore=True)
+            route,known = survey.route(start,goal,self.geometry(cargo),explore=True,speed=speed)
             points = [start,*route]
             length = sum(math.dist(a,b) for a,b in zip(points,points[1:]))
             # Unknown travel has an explicit optimistic distance plus exploration overhead.
@@ -159,14 +244,28 @@ class Delivery:
             total += 6.2 / min(speed,.28)
         return total
 
-    def navigate(self, now, pose, goal, radius, survey):
+    def navigate(self, now, pose, goal, radius, survey, speed=.45):
         xy = pose[:2]
+        if self.traffic_leg() != self.traffic_avoid_key:
+            self.traffic_avoid.clear()
+            self.traffic_avoid_key = None
         if self.goal != goal:
             self.invalidate()
             self.goal = goal
             self.progress_pose = None
+            if self.traffic_leg() != self.frontier_leg_key:
+                self.frontier_cooldowns.clear()
+        persistent = self.persistent_frontiers(survey)
+        if persistent and self.frontier_leg_key != self.traffic_leg():
+            self.frontier_cooldowns.clear()
+            self.frontier_leg_key = self.traffic_leg()
+        if not persistent:
+            self.frontier_cooldowns = [item for item in self.frontier_cooldowns if item[2] > now]
+        avoidance = self.route_avoidance()
         if math.dist(xy,goal)<.15:
             return Request(stop=True), True
+        if (self.traffic_avoid or (persistent and self.frontier_cooldowns)) and not self.path:
+            self.progress_pose = None  # intentional waiting is not a navigation stall
         if self.progress_pose is None or math.dist(xy,self.progress_pose)>.25:
             self.progress_pose,self.progress_time=xy,now
             self.progress_replanned = False
@@ -174,6 +273,10 @@ class Delivery:
             if not self.progress_replanned:
                 if self.last_frontier is not None and self.last_frontier not in self.visited:
                     self.visited.append(self.last_frontier)
+                if persistent and self.frontier and self.path:
+                    self.remember_frontier(pose,self.path[0],radius,now,survey)
+                    avoidance = self.route_avoidance()
+                    self.progress_pose,self.progress_time = xy,now
                 self.invalidate()
                 self.progress_replanned = True
             if now-self.progress_time>50.:
@@ -183,18 +286,22 @@ class Delivery:
                 # Approaching the precise corner can make the next leg safe.
                 # Once there, a blocked outgoing leg requires a fresh route.
                 if math.dist(xy,self.path[0]) < .025:
+                    if self.frontier and getattr(survey,'traffic',None) is not None:
+                        self.remember_blockage(pose,self.path[1],radius,now,survey)
+                        avoidance = self.route_avoidance()
                     self.path.clear()
                 break
             self.path.pop(0)
         if self.path and not survey.clear(xy,self.path[0],radius):
             self.remember_blockage(pose,self.path[0],radius,now,survey)
+            avoidance = self.route_avoidance()
             self.path.clear()
             self.waiting_since = now
             self.retry_at = now + 1.8
         if self.path and self.frontier and now >= self.next_route_check:
             self.next_route_check = now + 3.
             if survey.observed(goal) and not (self.detour and now < self.detour[2]):
-                route, known = survey.route(xy,goal,radius)
+                route, known = survey.route(xy,goal,radius,speed=speed,execute=True, **avoidance)
                 if known and route:
                     self.path = route
                     self.frontier = False
@@ -207,11 +314,44 @@ class Delivery:
                 self.visited.append(self.last_frontier)
             detour = self.detour if self.detour and now < self.detour[2] else None
             options = dict(detour=detour, rng=self.rng) if detour else {}
-            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited, **options)
+            options.update(avoidance)
+            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited, speed=speed, execute=True, **options)
             self.frontier = not direct
             self.next_route_check = now + 3.
             self.last_frontier = self.path[-1] if self.path and self.frontier else None
+            if self.path and self.traffic_avoid:
+                print(f'[Adaptive traffic] Alternative {"route" if direct else "frontier"}: '
+                      f'{self.path[-1]}; exclusions={len(self.traffic_avoid)}',flush=True)
             if not self.path:
+                if self.traffic_avoid:
+                    # Only release one exclusion if no reachable route/frontier
+                    # exists AND its retry time has passed. Never expire mid-route.
+                    oldest = min(self.traffic_avoid,key=lambda item:item[2])
+                    if now >= oldest[2]:
+                        self.traffic_avoid.remove(oldest)
+                        print(f'[Adaptive traffic] No alternative; retry allowed at {oldest[0]}',flush=True)
+                    self.progress_pose,self.progress_time = xy,now
+                    self.progress_replanned = False
+                    self.waiting_since = None
+                    self.retry_at = now+1.
+                    self.detail = 'Waiting for safe alternative traffic route'
+                    return Request(stop=True),False
+                if self.frontier_cooldowns:
+                    # If all alternatives are unavailable, wait safely and retry
+                    # as the map updates. Expiry bounds this intentional wait.
+                    self.progress_pose,self.progress_time = xy,now
+                    self.progress_replanned = False
+                    self.waiting_since = None
+                    self.retry_at = now+1.
+                    if persistent:
+                        oldest = min(self.frontier_cooldowns,key=lambda item:item[2])
+                        if now >= oldest[2]:
+                            self.frontier_cooldowns.remove(oldest)
+                            print(f'[Adaptive traffic] No reachable alternative frontier; retry permitted: {oldest[0]}',flush=True)
+                        self.detail = 'Waiting for safe alternative frontier'
+                    else:
+                        self.detail = 'Waiting for blocked frontier cooldown'
+                    return Request(stop=True),False
                 if self.waiting_since is None:
                     self.waiting_since = now
                 # Survey the blind strip beside the axle. Range checks govern even in-place rotation.
@@ -262,7 +402,9 @@ class Delivery:
             return self.fail('Pallet support lost',now)
         if phase in ('Travel to pickup','Travel to delivery','Return to parking'):
             goal = tuple(packet['parking'][:2]) if phase=='Return to parking' else approach(job,pickup)
-            cmd,done = self.navigate(now,pose,goal,self.geometry(job if has_load else None),survey)
+            travelling_load = job if has_load else None
+            speed = CARGO_PROFILES[self.speed_profile(travelling_load)].max_speed
+            cmd,done = self.navigate(now,pose,goal,self.geometry(travelling_load),survey,speed=speed)
             if done:
                 if phase=='Return to parking':
                     if not still:
@@ -319,7 +461,7 @@ class Delivery:
                     return Request(stop=True)
                 # The straight, sensor-checked exit is the first part of the loaded route.
                 route,_ = survey.route(approach(job,True),approach(job,False),
-                                       self.geometry(job),explore=True)
+                                       self.geometry(job),explore=True,speed=CARGO_PROFILES[self.speed_profile(job)].max_speed)
                 if not route:
                     self.detail = 'No safe loaded route from pickup'
                     self.retry_at = now+2.
