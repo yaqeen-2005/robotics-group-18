@@ -63,7 +63,7 @@ class TrialFacility(Facility):
     def command(self, data):
         previous_phase = self.mission
         super().command(data)
-        if previous_phase.startswith('Park at bay') and self.mission.startswith('Dispatch'):
+        if previous_phase.startswith('Park at bay') and self.mission.startswith(('Dispatch', 'Transport complete')):
             self.parked_after = self.dispatch.deliveries
 
 
@@ -73,6 +73,7 @@ obstacles = [(item,'FIX_'+item.name.replace('-','M').replace('.','_')) for item 
 previous = set()
 collisions = {'robot':0,'pallet':0}
 started = False
+operator_trial = os.getenv('G18_TRIAL_OPERATOR') == '1'
 injected = False
 delivered = 0
 target = int(os.environ.get('G18_TRIAL_COUNT','1'))
@@ -91,7 +92,8 @@ while sim.step(facility.step_ms) != -1:
     states = [j for j in facility.dispatch.jobs if j and j.phase=='ready']
     ready_count = 1 if os.getenv('G18_FIRST_READY')=='1' else len(facility.dispatch.jobs)
     if not started and len(states)>=ready_count and facility.motion:
-        facility.set_mode(True)
+        if not operator_trial:
+            facility.set_mode(True)
         started = True
     robot_xy = facility.body.getPosition()[:2]
     if CFG.get('sequence') and CFG['crossings']:
@@ -158,14 +160,14 @@ if CFG.get('sequence'):
     with (facility.out/'events.jsonl').open() as stream:
         events = [json.loads(line) for line in stream]
     delivered_jobs = [e for e in events if e['event']=='order_delivered']
-    checks['sequence'] = [e['profile'] for e in delivered_jobs]==CFG['sequence']
+    checks['sequence'] = [e['profile'] for e in delivered_jobs]==CFG['sequence'][:target]
     checks['no_contacts'] = not any(collisions.values())
     loaded = [c for c in demo_crossings if c['order'] and c['northbound']]
     if demo=='demo_gate':
         closed = [e['time'] for e in events if e['event']=='gate' and e['state']=='closed']
         checks['second_delivery_detour'] = ([c['opening'] for c in loaded]==['G02','BYPASS'] and
             len({c['order'] for c in loaded})==2 and any(loaded[0]['time']<t<loaded[1]['time'] for t in closed))
-    if demo=='demo_spill':
+    if demo=='demo_spill' and not operator_trial:
         checks['recovery'] = any(e['event']=='spill_rescued' and delivered_jobs and
             e.get('cargo')==delivered_jobs[0]['id'] for e in events)
         checks['detour'] = any(c['opening']=='FAR' for c in loaded)

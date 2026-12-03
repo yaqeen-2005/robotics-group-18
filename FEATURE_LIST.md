@@ -30,24 +30,58 @@ This file records the features implemented by each group member. It can be used 
 - Added recessed exterior walls, three marked entrance widths for cargo clearance trials, pallet stacks in the north stores, and wall-side workstations with chairs.
 
 ## Yaqeen Bharoochi:
-- Implemented the robot's LiDAR sensor interface to acquire 360 distance readings across a 180-degree field of view. Added functionality to convert polar distance readings into Cartesian coordinates and filter invalid readings for use in mapping and localisation.
+
+### 1. LiDAR, odometry and sensor integration
+
+- Implemented the robot's LiDAR sensor interface to acquire 360 distance readings across a 180-degree field of view. Converted polar distance readings into Cartesian coordinates and filtered invalid readings for use in mapping and localisation.
 - Added Matplotlib visualisation of LiDAR readings, allowing the team to inspect detected obstacles and verify sensor orientation and distance measurements.
 - Implemented differential-drive wheel odometry using the robot's left and right wheel encoders to estimate its position, heading, linear velocity and angular velocity without accessing ground-truth information.
-- Calibrated the wheel odometry parameters through controlled movement and rotation trials to improve the accuracy of estimated position and heading.
+- Calibrated wheel odometry parameters through controlled movement and rotation trials to improve estimated position and heading accuracy.
 - Added odometry trajectory visualisation showing the robot's starting position, estimated current position, heading and travelled path.
-- Developed a unified sensor interface that combines timestamped LiDAR readings, Cartesian coordinates, odometry estimates and velocity measurements into a consistent sensor frame for integration with the team's SLAM and localisation components.
-- Extended the existing keyboard controller with additional controls for inspecting LiDAR readings, wheel odometry, sensor frames, trajectory visualisations and cargo motion diagnostics during simulation.
+- Developed a unified sensor interface combining timestamped LiDAR readings, Cartesian coordinates, odometry estimates and velocity measurements into a consistent sensor frame for integration with the team's SLAM and localisation components.
+- Extended the keyboard controller with additional controls for inspecting LiDAR readings, wheel odometry, sensor frames, trajectory visualisations and cargo motion diagnostics during simulation.
+
+### 2. Cargo-aware motion control
+
 - Implemented a cargo-aware motion controller with separate movement profiles for empty, standard, wide and fragile loads. Each profile defines maximum linear speed, acceleration, deceleration, turning speed and angular acceleration.
 - Added gradual acceleration and deceleration to reduce sudden changes in movement, with stricter motion limits for larger or more sensitive cargo.
 - Integrated cargo-dependent motion restrictions into the existing Webots robot controller while preserving the original driving and lifting functionality.
-- Added manual cargo profile selection for testing different movement restrictions independently of the warehouse dispatch system.
+- Added manual cargo profile selection for testing movement restrictions independently of the warehouse dispatch system.
 - Implemented motion interlocks that prevent cargo profiles from changing while the robot is moving, block driving during lift operation and allow immediate stopping when required.
-- Developed automatic cargo profile switching that uses warehouse dispatch messages to identify the current load and apply the appropriate motion restrictions during pickup, transportation and delivery.
+- Developed automatic cargo profile switching using warehouse dispatch messages to identify the current load and apply appropriate motion restrictions during pickup, transportation and delivery.
 - Extended automatic cargo handling to support all five warehouse pallet types, using conservative movement profiles for long and heavy pallets.
 - Added safeguards that prevent movement when cargo information is missing, invalid, outdated or ambiguous, and restore the empty motion profile after delivery confirmation.
-- Developed tests covering wheel odometry, sensor data processing, motion restrictions, cargo profile switching, movement interlocks and warehouse message handling.
-- Produced technical documentation explaining the sensor interface, cargo motion controller, keyboard controls and integration requirements for other team members.
 
+### 3. Adaptive traffic-aware navigation
+
+- Extended the team's existing A* navigation system with an online traffic learning mechanism that estimates expected pedestrian-related waiting times from previous journeys.
+- Divided the warehouse into one-square-metre traffic regions and implemented rolling observation histories that record pedestrian-related delays, stopping frequency and unobstructed visits.
+- Combined camera-based person detections, LiDAR measurements and wheel odometry to identify pedestrian-related waiting and distinguish it from ordinary stationary behaviour.
+- Integrated learned waiting-time estimates into route costs, allowing the robot to consider both travel distance and expected traffic delays while accounting for cargo-dependent movement speeds.
+- Added periodic route revisiting to allow the robot to reassess previously avoided areas and update its traffic knowledge when conditions change.
+- Implemented temporary avoidance of pedestrian-blocked approaches to reduce repeated attempts to navigate through obstructed areas.
+- Extended frontier exploration with persistent recovery mechanisms that retain knowledge of unsuccessful approaches and encourage the exploration of alternative routes.
+- Added handling for interrupted traffic observations to retain confirmed waiting-time information when a journey is interrupted by replanning.
+- Added diagnostic logging of traffic encounters, completed and interrupted observations, predicted delays, route selections and comparisons between adaptive and non-adaptive planning decisions.
+
+### 4. Dynamic obstacle mapping
+
+- Extended the occupancy mapping system with a separate temporary obstacle layer for camera-associated pedestrian detections.
+- Prevented associated pedestrian LiDAR measurements from directly accumulating permanent static obstacle evidence or influencing static scan alignment.
+- Implemented time-based expiration and sensor-confirmed clearance of temporary obstacles while preserving existing static obstacle evidence.
+- Integrated dynamic obstacle information into route planning so temporarily obstructed regions remain unavailable until sufficient clearance evidence is obtained.
+- Added mapping diagnostics to record dynamic obstacle detections, cleared cells, active obstacles and overlapping static occupancy evidence.
+
+### 5. Demonstration environments
+
+- Developed a dedicated maze environment containing multiple dead ends to demonstrate autonomous exploration, mapping and route discovery.
+- Developed a dedicated adaptive traffic demonstration warehouse containing pedestrian traffic, alternative routes and repeated pallet delivery orders.
+- Configured repeatable pallet delivery scenarios to evaluate adaptive traffic learning and navigation behaviour under dynamic warehouse conditions.
+
+### 6. Automated testing
+
+- Developed automated tests covering wheel odometry, sensor data processing, motion restrictions, cargo profile switching, movement interlocks and warehouse message handling.
+- Extended regression testing to cover adaptive traffic learning, interrupted observations, route selection, route revisiting, frontier recovery and dynamic obstacle mapping.
 ## Yi Gu:
 
 ### 1. Person detection with YOLO

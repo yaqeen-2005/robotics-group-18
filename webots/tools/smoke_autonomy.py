@@ -22,6 +22,7 @@ def main():
     parser.add_argument('--seconds',type=int,help='Simulation time limit (default 1200 per staged demonstration order)')
     parser.add_argument('--spill',action='store_true')
     parser.add_argument('--first-ready',action='store_true',help='Start when the first outfeed becomes ready')
+    parser.add_argument('--operator', action='store_true', help='Observe a survey and deliveries dispatched through the operator console')
     parser.add_argument('--mode',choices=('full','geometry','fixed','uniform'),default='full')
     parser.add_argument('--compact',choices=('clearance','handling','gate','spill','no-route'),
                         help='Run a controlled experiment in the compact world')
@@ -37,7 +38,8 @@ def main():
         args.seconds = 1200*count
     if args.deliveries is None:
         args.deliveries = count
-    if args.world and 'sequence' in demos[args.world] and args.deliveries!=count:
+    short_adaptive_trial = args.world == 'demo_adaptive_traffic' and 1 <= args.deliveries <= count
+    if args.world and 'sequence' in demos[args.world] and args.deliveries!=count and not short_adaptive_trial:
         parser.error('A dedicated sequence must run through its final order')
     if args.profile and not args.compact:
         parser.error('--profile requires --compact')
@@ -63,7 +65,7 @@ def main():
     env = dict(os.environ,G18_REPO=str(ROOT.parent),G18_WAREHOUSE_SEED=str(args.seed),
         G18_TRIAL_COUNT=str(args.deliveries),G18_TRIAL_SECONDS=str(args.seconds),
         G18_TRIAL_SPILL=str(int(args.spill)),G18_FIRST_READY=str(int(args.first_ready)),
-        G18_COMPARISON=args.mode,PYTHONIOENCODING='utf-8')
+        G18_COMPARISON=args.mode,G18_TRIAL_OPERATOR=str(int(args.operator)),PYTHONIOENCODING='utf-8')
     if args.compact:
         env.update(G18_COMPACT_CASE=args.compact,G18_TRIAL_PROFILE=profile,G18_TRIAL_DOCK=args.dock)
     print('Trial:',dest,flush=True)

@@ -103,8 +103,16 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
             parts.append(box((wall+.17,y+side*1.36,1.1),(.07,.12,2.2),'GOLD'))
         parts.append(sign(f'p{index:02}',(wall+.19,y,2.99),(2.5,.625),(1,1,1,2*math.pi/3)))
         parts.append(pose((wall+.19,y,2.32),f'Shape {{ appearance DEF P{index:02}_SIGNAL {surface((.18,.35,.31))} geometry Box {{ size .045 1.8 .12 }} }}'))
-        cover=box((0,0,0),(4.65,4.83,.12),'TEAL')
-        parts.append(pose((wall-2.5,y,4.11),cover))
+        # Preserve the wall-aligned adaptive demo's shortened outfeed roof.
+        if CFG.get('demo') == 'demo_adaptive_traffic':
+            west = -CFG['hall'][0] / 2
+            right = wall - 2.5 + 4.65 / 2
+            left = max(west, wall - 2.5 - 4.65 / 2)
+            cover=box((0,0,0),(right-left,4.83,.12),'TEAL')
+            parts.append(pose(((left+right)/2,y,4.11),cover))
+        else:
+            cover=box((0,0,0),(4.65,4.83,.12),'TEAL')
+            parts.append(pose((wall-2.5,y,4.11),cover))
     if not compact: parts.append(sign('asrs',(-44.95,-13,4.22),(10,2.5),(0,0,1,math.pi/2)))
     px,py=CFG['parking']; parts.append(outline(px,py,3.8,2.12,'TEAL')+sign('park',(px,py-1.48,.019),(3.8,.95)))
     for item in gates():
