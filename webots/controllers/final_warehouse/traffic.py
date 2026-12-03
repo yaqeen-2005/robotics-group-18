@@ -123,7 +123,9 @@ class Truck:
                 self.detour(people,[robot,*freight],gates)
                 self.waiting='rerouting'
                 return
-            if blocked_by_circle(self.pos, candidate, robot[0], TRUCK_RADIUS + robot[1] + .20):
+            # Allow room for the AMR and its raised freight to approach after the forklift stops.
+            yield_margin = self.spec.get('robot_yield_margin', .20)
+            if blocked_by_circle(self.pos, candidate, robot[0], TRUCK_RADIUS + robot[1] + yield_margin):
                 self.waiting = 'robot'
             elif any(blocked_by_circle(self.pos, candidate, pos, TRUCK_RADIUS + PERSON_RADIUS + .08) for pos in people):
                 self.waiting = 'pedestrian'

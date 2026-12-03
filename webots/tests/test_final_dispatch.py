@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.extend(str(p) for p in (ROOT/'webots/controllers/pallet_robot', ROOT/'webots',
                                  ROOT/'ros2_ws/src/navigation'))
 from delivery import Delivery, line_up_at_dock, select_order
-from docking import dock_command
+from docking import DOCK_CAMERA_PITCH, DOCK_CAMERA_X, NEAR_STANDOFF, dock_command
 from motion_controller import MotionController
 from mission_map import SurveyGrid
 
@@ -29,9 +29,13 @@ class DeliveryTests(unittest.TestCase):
             else:
                 # Project the real D01 marker pair into the simulated camera.
                 def marker(side, lateral):
-                    dx,dy=16.70-x,lateral-y
-                    return SimpleNamespace(getModel=lambda:'D01_'+side,getPosition=lambda:(
-                        dx*math.cos(yaw)+dy*math.sin(yaw),-dx*math.sin(yaw)+dy*math.cos(yaw),0.))
+                    dx,dy=16.+NEAR_STANDOFF-x,lateral-y
+                    forward = dx*math.cos(yaw)+dy*math.sin(yaw)-DOCK_CAMERA_X
+                    left = -dx*math.sin(yaw)+dy*math.cos(yaw)
+                    up = -.08
+                    c, s = math.cos(DOCK_CAMERA_PITCH), math.sin(DOCK_CAMERA_PITCH)
+                    return SimpleNamespace(getModel=lambda:'D01_NEAR_'+side,getPosition=lambda:(
+                        c*forward+s*up, left, -s*forward+c*up))
                 camera=SimpleNamespace(getRecognitionObjects=lambda:[marker('L',.24),marker('R',-.24)])
                 v,w,done = dock_command(camera,'D01')
                 if done:
@@ -49,6 +53,19 @@ class DeliveryTests(unittest.TestCase):
         else:
             self.fail('Heavy pallet did not align and reach D01')
         self.assertLess(math.dist((x,y),centre),.022)
+
+    def test_coarse_markers_cannot_complete_docking(self):
+        def command(prefix, standoff, distance):
+            forward = standoff + distance - DOCK_CAMERA_X
+            c, s = math.cos(DOCK_CAMERA_PITCH), math.sin(DOCK_CAMERA_PITCH)
+            markers = [SimpleNamespace(getModel=lambda side=side: prefix+side,
+                                       getPosition=lambda y=y: (c*forward, y, -s*forward))
+                       for side,y in [('L', .24), ('R', -.24)]]
+            return dock_command(SimpleNamespace(getRecognitionObjects=lambda: markers),'D01')
+
+        self.assertGreater(command('D01_', .70, 2.)[0], 0.)
+        self.assertEqual(command('D01_', .70, 0.), (0., .35, False))
+        self.assertEqual(command('D01_NEAR_', NEAR_STANDOFF, 0.), (0., 0., True))
 
     def test_unmapped_dock_before_eta_but_after_overdue(self):
         jobs = [dict(id=i, status='ready', deliveries_waited=0, dropoff=(i,0),entry=1)

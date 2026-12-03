@@ -52,11 +52,17 @@ Pose { translation -3.9 -4.06 0.006 children [ Shape { appearance USE TEAL geome
 DEF SPILL_1 Pose { translation -3.9 0 -2 children [ Shape { castShadows FALSE appearance DEF SPILL_1_FILM PBRAppearance { baseColor 1 1 1 metalness 0 roughness 0.67 baseColorMap ImageTexture { url [ "../textures/final_hall/spill.png" ] } } geometry Plane { size 3.6 2.1 } } ] }
 DEF SPILL_1_REPORT Pose { translation -3.9 0 -2 children [ Pose { translation 0 -1.155 0 children [ Shape { appearance DEF SPILL_1_MARK PBRAppearance { baseColor 0.97 0.42 0.11 metalness 0.0 roughness 0.73 } geometry Box { size 3.6 0.045 0.008 } } ] }Pose { translation 0 1.155 0 children [ Shape { appearance USE SPILL_1_MARK geometry Box { size 3.6 0.045 0.008 } } ] } ] }
 Solid { name "P01_L" model "P01_L" translation -8.899999999999999 -5.640000000000001 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "P01_NEAR_L" model "P01_NEAR_L" translation -9.15 -5.640000000000001 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 Solid { name "P01_R" model "P01_R" translation -8.899999999999999 -5.16 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "P01_NEAR_R" model "P01_NEAR_R" translation -9.15 -5.16 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 Solid { name "D01_L" model "D01_L" translation -7.7 5.96 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "D01_NEAR_L" model "D01_NEAR_L" translation -7.95 5.96 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 Solid { name "D01_R" model "D01_R" translation -7.7 6.44 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "D01_NEAR_R" model "D01_NEAR_R" translation -7.95 6.44 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 Solid { name "PARK_L" model "PARK_L" translation -4.6 -3.24 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "PARK_NEAR_L" model "PARK_NEAR_L" translation -4.85 -3.24 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 Solid { name "PARK_R" model "PARK_R" translation -4.6 -2.76 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape { appearance USE TEAL geometry Box { size 0.05 0.08 0.08 } } ] }
+Solid { name "PARK_NEAR_R" model "PARK_NEAR_R" translation -4.85 -2.76 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape { appearance PBRAppearance { baseColor 0.14 0.43 1 roughness 0.7 } geometry Box { size 0.035 0.065 0.045 } } ] }
 DEF TRANSPORT_ROBOT PalletRobot { translation -3.9 -3 .16 rotation 0 0 1 -1.570796327
  customData "meridian" extensionSlot [
  Receiver { name "warehouse_events" channel 18 } Emitter { name "warehouse_commands" channel 19 }

@@ -115,11 +115,26 @@ class Facility:
             return
         if op == 'autonomous' and type(value) is bool:
             self.set_mode(value)
+        elif op == 'operator_assign':
+            if self.autonomous:
+                raise ValueError("Turn off B mode before assigning a delivery.")
+            jobs = [job for job in self.dispatch.jobs if job]
+            job = next((item for item in jobs if item.ident == data.get("order") and item.phase == "ready"),None)
+            dock = next((item for item in CFG["docks"] if item["id"] == data.get("destination")),None)
+            if job is None or dock is None:
+                raise ValueError("The ready pallet or receiving station is no longer available.")
+            reserved = next((item for item in jobs if item is not job and item.dock["id"] == dock["id"]),None)
+            if reserved and reserved.phase not in ("feeding","ready"):
+                raise ValueError("The receiving station is already serving another pallet.")
+            if reserved:
+                reserved.dock = job.dock
+            job.dock = dock
+            self.next_publish = self.now
         elif op == 'report': self.spills.report(data.get('id'),value)
         elif op in ('traffic','random_spills') and type(value) is bool:
             if op == 'traffic': self.traffic_enabled = value
             else: self.random_spills = value
-        else: raise ValueError('Expected report, traffic or random_spills with a boolean value.')
+        else: raise ValueError("Unknown warehouse command or invalid value.")
         self.log('command', command=data)
 
     def set_mode(self, enabled):

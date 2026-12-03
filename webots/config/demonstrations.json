@@ -345,13 +345,13 @@
       {
         "id": "STANDARD",
         "x": -7.92,
-        "w": 2.16,
+        "w": 2.34,
         "mode": "open"
       },
       {
         "id": "BULK",
         "x": -2.96,
-        "w": 2.54,
+        "w": 2.68,
         "mode": "open"
       },
       {
@@ -491,6 +491,7 @@
           4
         ],
         "speed": 0.88,
+        "robot_yield_margin": 0.90,
         "sector": [
           0,
           11,
@@ -666,6 +667,7 @@
       }
     ],
     "sequence": [
+      "standard",
       "standard"
     ],
     "spills": [

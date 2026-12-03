@@ -73,7 +73,16 @@ This file records the features implemented by each group member. It can be used 
 
 - Added a mock sensor/pose/motor navigation demo based on a rasterised crop of the Webots final-warehouse layout. The planner begins with an unknown map; scene geometry is used only by the sensor mock, not supplied as a navigation map.
 - Added a larger 82 x 40 mock warehouse mission: explore until at least 90% of cells are observed, then complete four delivery targets without resetting the map. The recorded route crosses openings in three partition walls, including two additional middle doors, while avoiding observed people and closed doors.
-- The navigation test suite has 56 passing tests. These tests check mock routes and geometry; the Webots robot controller is not yet driving itself from this planner, and YOLO has not been validated on rendered frames in this integrated demo.
+- The navigation test suite has 56 passing tests. These tests cover the earlier mock routes and geometry. The later Webots trials and their scope are recorded below.
+
+### 4. Webots station discovery and operator-controlled transport
+
+- Added a mapping mode that explores with LiDAR and odometry, identifies station marker pairs with Webots Recognition, and records pickup and drop-off poses in the live surveyed map. The operator mode plans with these observed station coordinates and supports targeted exploration or station searches.
+- Added a transport mode with an interactive terminal and map actions. Operators can select known stations, confirm a ready pallet, send a delivery, mark a doorway for a bounded wait, or cancel the current task. The original automatic dispatch remains available under B.
+- Integrated the live map viewer, which displays observed stations and reported spill keep-outs. The survey export also records the starting parking pose. The viewer refreshes the current map and can copy commands for exploring areas, finding stations, dispatching transport and marking doors.
+- Moved the docking camera below the pallet deck and added two sets of markers. The upper pair supports approach and coarse localisation. The lower pair supports final alignment. Kept the separate RGB camera and YOLO detector for people.
+- Reproduced and fixed intermittent pickup alignment, support rails falsely treated as obstructions, and parking that could finish with the wrong heading or oscillate near the bay. Also corrected the clearance demonstration openings, adjusted forklift yielding in the traffic world, and extended the spill demonstration to issue two pallets in succession.
+- Ran the automatic B-mode regression in nine delivery worlds with two independent runs and two completed deliveries per run. The accepted runs recorded 36 deliveries, 36 returns to parking and zero robot or pallet contacts. Separately verified M-to-T in `compact_evaluation` and `demo_spill`, including two consecutive operator-dispatched deliveries in a single `demo_spill` session. See the [operator guide](webots/OPERATOR_GUIDE.md) and [implementation and validation notes](webots/OPERATOR_VALIDATION.md).
 
 ### Reproduce the navigation demonstrations
 

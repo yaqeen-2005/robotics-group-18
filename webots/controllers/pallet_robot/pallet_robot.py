@@ -233,8 +233,10 @@ while robot.step(step_ms) != -1:
                 print("Stop the robot before changing cargo profile.")
 
     if mission_runtime:
+        operator_key = (['map'] if ord('M') in pressed else ['transport'] if ord('T') in pressed
+                        else ['menu'] if 27 in pressed else None)
         v,yaw,auto_height = mission_runtime.step(now,sensor_frame,position,stopped_for >= .4,
-            moving_lift,command,bool(keys & manual_keys))
+            moving_lift,command,bool(keys & manual_keys),operator_key)
         if auto_height is not None and stopped_for >= .4:
             lift_target = auto_height
             lift.setPosition(lift_target)
@@ -280,7 +282,7 @@ while robot.step(step_ms) != -1:
                 y = scan[i] * math.sin(angle)
 
                 print(f"Index {i}: X: {x:.3f} m, Y: {y:.3f} m")
-    if ord('M') in pressed and visualiser:
+    if ord('M') in pressed and visualiser and not (mission_runtime and mission_runtime.operator):
         points = lidar.get_points(scan)
         visualiser.show_scan(points)
     if ord('E') in pressed:
