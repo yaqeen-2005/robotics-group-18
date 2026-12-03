@@ -53,3 +53,30 @@ cargo-aware motion control, including automatic cargo profile switching.
 The project objective remains mapping an initially unknown warehouse, completing
 pallet deliveries and adapting clearance and motion to cargo. Reused and AI-assisted work must be recorded in
 contribution/report declarations.
+
+## Pedestrian prediction and avoidance (Nav2)
+
+The Nav2 stack (`ros2 launch g18_nav2 nav2.launch.py`) now tracks walking people with
+the LiDAR, predicts where each will be over the next 3 s, and keeps the planner out of
+that path. Turn it off with `people:=false`. Details, design decisions and evaluation:
+[`ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md`](ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md).
+
+Changes (all in `ros2_ws/src/g18_nav2/`):
+
+- New `people_tracker` node: person-sized, foreground LiDAR clusters within 8 m;
+  a constant-velocity Kalman tracker; only people who have walked are marked.
+- New `/people/mask` keep-out mask, drawn by a second `KeepoutFilter`
+  (`people_filter`) on both costmaps. Where a person will be within 0.5 s is lethal,
+  and the cost fades out to 3 s.
+- `nav2.launch.py`: starts the node (`people:=true|false`). It also now passes
+  `namespace:=''` to Nav2, fixing a bring-up failure ("No critics defined for
+  FollowPath") that appeared after the latest main merge with RViz enabled.
+- Tools to record scans and score the tracker against Webots ground truth
+  (`tools/record_people_scans.py`, `tools/people_replay.py`) and 21 unit tests.
+
+Measured against ground truth in `final_warehouse.wbt`: on a route not used for
+tuning, 3 % of reported moving people were false (85 % before tuning). With the feature
+on vs off over 3 seeds, the robot reached 7/12 vs 4/12 goals, with a worst clearance to a
+worker of 0.50 m vs 0.27 m. That sample is too small to claim a safety gain.
+Nav2 path only: the native mission controller used by the demonstration worlds does not
+use it.

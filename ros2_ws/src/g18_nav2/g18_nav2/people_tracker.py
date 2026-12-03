@@ -6,14 +6,20 @@
 
 The costmaps' second KeepoutFilter ("people_filter") draws the mask:
 where a person will be within 0.5 s is lethal, further ahead the cost fades,
-so the A* planner (replanning at 1 Hz) bends the path around the predicted
-walk instead of the person's current position.  Only tracks that have moved
-count (people_detect explains why); standing obstacles are the obstacle
-layer's job and collision_monitor stays the last line of defence.
+so the global planner (replanning at 1 Hz) bends the path around the
+predicted walk instead of the person's current position.  Only tracks that
+have moved count (people_detect explains why); standing obstacles are the
+obstacle layer's job and collision_monitor stays the last line of defence.
 
     ros2 run g18_nav2 people_tracker --ros-args -p use_sim_time:=true
+    ros2 launch g18_nav2 nav2.launch.py people:=false    # feature off
+
+With enabled:=false the node only publishes one empty mask: the costmaps'
+filter waits for a first mask, so the node must run either way.
+See PEOPLE_AVOIDANCE.md for the design and the evaluation.
 """
 import math
+import threading
 from collections import deque
 
 import rclpy
@@ -45,20 +51,25 @@ class PeopleTrackerNode(Node):
         self.horizon = self.declare_parameter('horizon', 3.0).value         # s predicted
         self.resolution = self.declare_parameter('resolution', 0.1).value   # m per mask cell
         self.rate = self.declare_parameter('publish_hz', 5.0).value
+        enabled = self.declare_parameter('enabled', True).value
         self.tracker = PeopleTracker()
-        self.tf = Buffer()
-        TransformListener(self.tf, self, spin_thread=True)
         self.queue = deque()            # scans waiting for odom -> scanner at their stamp
         self.scans = self.dropped = 0
+        self.last_publish = None
         self.mask_pub = self.create_publisher(OccupancyGrid, '/people/mask', LATCHED)
         self.info_pub = self.create_publisher(CostmapFilterInfo, '/people/filter_info', LATCHED)
+        self.publish_info()
+        self.publish_mask([], None)     # the filter waits for a first mask
+        if not enabled:
+            self.get_logger().info('people avoidance disabled: empty mask only')
+            return
+        self.tf = Buffer()
+        TransformListener(self.tf, self, spin_thread=True)
         self.marker_pub = self.create_publisher(MarkerArray, '/people/markers', 10)
         self.create_subscription(LaserScan, '/scan', lambda m: self.queue.append(m),
                                  qos_profile_sensor_data)
         self.create_timer(0.05, self.drain)
-        self.last_publish = None
-        self.publish_info()
-        self.publish_mask([], None)     # the filter waits for a first mask
+        self.get_logger().info('people avoidance enabled')
 
     def lookup(self, parent, child, when):
         """(x, y, yaw) of `child` in `parent` at time `when`, or None (never blocks)."""
@@ -183,12 +194,18 @@ class PeopleTrackerNode(Node):
 
 def main():
     rclpy.init()
+    # On Ctrl+C rclpy invalidates the context while the TF listener's own spin
+    # thread is still waiting; that thread's error is only shutdown noise.
+    default_hook = threading.excepthook
+    threading.excepthook = lambda args: None if not rclpy.ok() else default_hook(args)
     node = PeopleTrackerNode()
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        try:
+            node.destroy_node()
+            rclpy.try_shutdown()
+        except KeyboardInterrupt:   # a second signal from launch while tearing down
+            pass
