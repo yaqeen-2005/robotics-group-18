@@ -138,6 +138,8 @@ WorldInfo { title "G18 | Meridian distribution hall" basicTimeStep 16 coordinate
         for suffix, side in [('L',-1),('R',1)]:
             label = station['id']+'_'+suffix
             parts.append(f'Solid {{ name "{label}" model "{label}" translation {x-.70*entry} {y+.24*side*entry} 2.25 recognitionColors [ 0.1 0.8 0.6 ] children [ Shape {{ appearance USE TEAL geometry Box {{ size 0.05 0.08 0.08 }} }} ] }}')
+            near = station['id']+'_NEAR_'+suffix
+            parts.append(f'Solid {{ name "{near}" model "{near}" translation {x-.95*entry:.10g} {y+.24*side*entry} 0.33 recognitionColors [ 0.14 0.43 1 ] children [ Shape {{ appearance PBRAppearance {{ baseColor 0.14 0.43 1 roughness 0.7 }} geometry Box {{ size 0.035 0.065 0.045 }} }} ] }}')
     side_devices = '\n'.join(
         f'DistanceSensor {{ name "{name}" translation 0 {y} .13 rotation 0 0 1 {angle} '
         f'lookupTable [ 0 0 0, {MAX_RANGE} {MAX_RANGE} 0 ] }}'

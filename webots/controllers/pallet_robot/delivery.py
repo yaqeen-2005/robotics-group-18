@@ -75,11 +75,14 @@ class Delivery:
         self.completed = []
         self.aligned = False
         self.entry_marker_seen = False
+        self.parking_position_reached = False
         self.progress_pose = None
         self.progress_time = 0.
         self.progress_replanned = False
         self.rng = random.Random(18)
         self.detour = None
+        self.explore_during_transport = True
+        self.align_pickup_entry = False
 
     def remember_blockage(self, pose, target, radius, now, survey):
         # Temporarily exclude a short stretch of the attempted approach. Measure
@@ -122,6 +125,7 @@ class Delivery:
         self.progress_pose = None
         self.aligned = False
         self.entry_marker_seen = False
+        self.parking_position_reached = False
         return Request(stop=True)
 
     def fail(self, text, now):
@@ -207,7 +211,7 @@ class Delivery:
                 self.visited.append(self.last_frontier)
             detour = self.detour if self.detour and now < self.detour[2] else None
             options = dict(detour=detour, rng=self.rng) if detour else {}
-            self.path, direct = survey.route(xy, goal, radius, explore=True, visited=self.visited, **options)
+            self.path, direct = survey.route(xy, goal, radius, explore=self.explore_during_transport, visited=self.visited, **options)
             self.frontier = not direct
             self.next_route_check = now + 3.
             self.last_frontier = self.path[-1] if self.path and self.frontier else None
@@ -271,35 +275,44 @@ class Delivery:
                 return self.phase_to('Dock at pickup' if pickup else 'Dock at delivery',now)
             return cmd
         if phase=='Park at bay':
-            if now-self.since>75.:
-                return self.fail('Parking marker alignment timed out',now)
+            elapsed = now-self.since
+            if elapsed>75.:
+                return self.fail('Parking pose alignment timed out',now)
             marker = station_offset(camera,'PARK')
             self.aligned |= marker is not None
-            if not self.aligned:
+            if not self.aligned and elapsed<24.:
                 return Request(w=.32)
             dx,dy = packet['parking'][0]-pose[0],packet['parking'][1]-pose[1]
             distance = math.hypot(dx,dy)
+            # Hold the positional decision during rotation through small scan corrections.
+            position_limit = .15 if self.parking_position_reached else .075
+            self.parking_position_reached = distance < position_limit
+            if self.parking_position_reached:
+                heading_error = math.remainder(packet['parking'][2]-pose[2],math.tau)
+                if abs(heading_error) >= .04:
+                    return Request(w=turn(heading_error,.28))
+                if still:
+                    self.job = None
+                    return self.phase_to('Dispatch',now)
+                return Request(stop=True)
             error = math.remainder(math.atan2(dy,dx)-pose[2],math.tau)
             direction = 1 if abs(error)<=math.pi/2 else -1
             if direction<0:
                 error = math.remainder(error+math.pi,math.tau)
-            aligned = distance < .075
             v = direction*min(.15,distance) if abs(error)<.30 else 0.
-            w = turn(error,.32)
-            if aligned and still:
-                self.job = None
-                return self.phase_to('Dispatch',now)
-            return Request(v=v,w=w,stop=aligned)
+            return Request(v=v,w=turn(error,.32))
         if phase in ('Dock at pickup','Dock at delivery'):
             if now-self.since > 100.:
                 return self.fail('Station markers could not be aligned',now)
-            if not pickup and not self.aligned:
+            if (not pickup or self.align_pickup_entry) and not self.aligned:
                 # The recognised marker anchors pose in MissionRuntime before
                 # this step. Odometry bridges a turn away from the marker.
                 self.entry_marker_seen |= station_offset(camera,station) is not None
                 if not self.entry_marker_seen:
                     return Request(w=.30)
-                command,self.aligned = line_up_at_dock(pose,job['dropoff'],job['entry'])
+                centre = job['pickup'] if pickup else job['dropoff']
+                entry = 1 if pickup else job['entry']
+                command,self.aligned = line_up_at_dock(pose,centre,entry)
                 return command
             v,w,aligned = dock_command(camera,station)
             if aligned:
@@ -319,7 +332,7 @@ class Delivery:
                     return Request(stop=True)
                 # The straight, sensor-checked exit is the first part of the loaded route.
                 route,_ = survey.route(approach(job,True),approach(job,False),
-                                       self.geometry(job),explore=True)
+                                       self.geometry(job),explore=self.explore_during_transport)
                 if not route:
                     self.detail = 'No safe loaded route from pickup'
                     self.retry_at = now+2.

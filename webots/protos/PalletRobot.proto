@@ -19,11 +19,21 @@ Robot {
     Group { children IS extensionSlot }
     Camera {
       name "dock_camera"
-      translation 0 0 2.09
+      translation 0.48 0 0.27
+      rotation 0 1 0 -0.18
       width 160
-      height 80
-      fieldOfView 2
+      height 160
+      fieldOfView 2.53
       recognition Recognition { maxRange 6 occlusion 1 }
+    }
+    # Keep the housing below the pallet deck and ahead of the lift platform.
+    Pose {
+      translation 0.447 0 0.264
+      rotation 0 1 0 -0.18
+      children [ Shape {
+        appearance PBRAppearance { baseColor 0.15 0.16 0.17 roughness 0.7 metalness 0 }
+        geometry DEF DOCK_CAMERA_HOUSING Box { size 0.06 0.08 0.05 }
+      } ]
     }
     Pose { translation 0 0 0.10 children [ Shape {
       appearance PBRAppearance { baseColor 0.9 0.65 0.05 roughness 0.7 metalness 0 }
@@ -160,7 +170,16 @@ Robot {
       physics Physics { density -1 mass 0.1 }
     }
   ]
-  boundingObject Pose { translation 0 0 0.10 children [ Box { size 0.99 0.68 0.18 } ] }
+  boundingObject Group {
+    children [
+      Pose { translation 0 0 0.10 children [ Box { size 0.99 0.68 0.18 } ] }
+      Pose {
+        translation 0.447 0 0.264
+        rotation 0 1 0 -0.18
+        children [ USE DOCK_CAMERA_HOUSING ]
+      }
+    ]
+  }
   physics Physics { density -1 mass 40 centerOfMass [ 0 0 0.07 ] }
 }
 }

@@ -157,6 +157,31 @@ class SurveyGrid:
             return None
         return self.travel_distances(free,dest)*self.res
 
+    def exploration_goal(self, start, radius, visited):
+        free = self.mask(radius)
+        sx, sy = self.cell(start)
+        if not self.inside((sx,sy)):
+            return None
+        if not free[sy,sx]:
+            return None
+        labels, _ = ndimage.label(free)
+        reachable = labels == labels[sy,sx]
+        # Rank observed stopping points by how much unknown floor they can reveal nearby.
+        span = max(3,round(3.2/self.res))
+        gain = ndimage.uniform_filter((self.raw == -1).astype(float),size=span)
+        candidates = reachable & (gain > .10)
+        y,x = np.ogrid[:free.shape[0],:free.shape[1]]
+        walk = np.hypot(x-sx,y-sy)*self.res
+        candidates &= walk > 1.4
+        for point in visited:
+            vx,vy = self.cell(point)
+            candidates &= np.hypot(x-vx,y-vy)*self.res > 2.2
+        if not candidates.any():
+            return None
+        score = np.where(candidates,gain/(1+walk*.08),-1.)
+        gy,gx = np.unravel_index(np.argmax(score),score.shape)
+        return self.xy((gx,gy))
+
     def observed(self, xy):
         x,y = self.cell(xy)
         return self.inside((x,y)) and self.raw[y,x] != -1

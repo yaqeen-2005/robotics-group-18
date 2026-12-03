@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +44,10 @@ def main():
     if args.compact and (args.spill or args.deliveries != 1):
         parser.error('Compact trials run one job. Select --compact spill for spill recovery.')
     profile = args.profile or ('fragile' if args.compact=='handling' else 'wide' if args.compact=='clearance' else 'standard')
-    dest = ROOT.parent/'.runtime'/('mission-'+datetime.now(timezone.utc).strftime('%m%d-%H%M%S-%f'))
+    runtime = ROOT.parent/'.runtime'
+    runtime.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%m%d-%H%M%S-%f')
+    dest = Path(tempfile.mkdtemp(prefix=f'mission-{stamp}-', dir=runtime))
     for folder in ('config','controllers','protos','textures','localization'):
         shutil.copytree(ROOT/folder,dest/folder,ignore=shutil.ignore_patterns('__pycache__'))
     if args.record:

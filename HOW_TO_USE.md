@@ -65,6 +65,38 @@ Tap these keys rather than holding them.
 - V – change camera view.
 - I, then H – select an active spill and report or unreport it (before cleanup starts).
 
+## Survey and operator transport
+
+For setup, key bindings, and the command reference, see the [Webots Operator Guide](webots/OPERATOR_GUIDE.md).
+
+Open `compact_evaluation.wbt` or `demo_spill.wbt` and press Play. `B` starts or stops the original
+automatic warehouse deliveries. To use the operator workflow, keep `B` off.
+
+1. Press `M` to start the LiDAR survey and discover station markers. Copy the
+   printed `Map viewer` command from the Webots console into a terminal. The
+   viewer follows the same survey while it is open. It needs the dependencies
+   listed at the top of `webots/tools/map_view_editor.py`.
+2. To continue surveying, use **Copy Explore Command** and click an area. Use
+   **Copy Find Station Command** to look for a specific marker ID near the
+   clicked area. Paste the copied command in a new terminal. Use `finish` in
+   the operator console to save an unfinished survey before transport.
+3. Press `T` and use the printed `Console` command to open the interactive
+   prompt. Enter `P01 to D03` or copy a transport command in the viewer. Both
+   stations must have been observed and the pickup must have a ready pallet.
+   `A to A` means take the first pickup lane's ready pallet to its assigned
+   drop-off station.
+4. During transport, select **Mark Door** and click a doorway. Paste the copied
+   `door X Y` command. The robot waits once when it is within 2.5 m, then
+   replans with its sensor map and normal obstacle checks. `wait-door` waits
+   immediately, and `wait-door G03` waits for a named gate with a time limit. `cancel`
+   stops the task and leaves any carried pallet in place. Use `menu` or Esc to
+   return to mode selection when no transport is active.
+
+The survey stores the observed station poses in `survey.json`. The robot uses
+LiDAR and wheel odometry in the map frame. Webots Recognition supplies a
+visible marker's ID and camera-relative geometry. The simulator still
+confirms physical pickup and seating.
+
 ## Where is the code?
 
 - `webots/controllers/pallet_robot/` – robot control code.

@@ -17,6 +17,7 @@ import json
 import math
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -111,19 +112,26 @@ def human_detection_density(extent, samples, sigma):
 
 
 class MapViewerEditor(Q.QMainWindow):
-    def __init__(self, survey=None, facility=None):
+    def __init__(self, survey=None, facility=None, live=False):
         super().__init__()
         self.snapshot = None
+        self.live, self.live_path, self.command_mode = live, None, None
+        self.live_stamp = None
         self.saved, self.draft = {}, {}
         self.selected = self.roi = self.placing = self.station_file = None
         self.grid = self.evidence = None
         self.markers = []
+        self.spill_items = {}
         self.setWindowTitle("Map Viewer & Editor")
         self.resize(1240, 780)
         self.setMinimumSize(930, 620)
         self.build()
         if survey is not None:
             self.open_map(survey, facility)
+        if self.live:
+            self.refresh_timer = C.QTimer(self)
+            self.refresh_timer.timeout.connect(self.refresh_map)
+            self.refresh_timer.start(1200)
 
     def build(self):
         shell = Q.QWidget()
@@ -143,8 +151,16 @@ class MapViewerEditor(Q.QMainWindow):
         body.addLayout(right, 3)
         toolbar = Q.QHBoxLayout()
         left.addLayout(toolbar)
+        if self.live:
+            commands = Q.QHBoxLayout()
+            left.addLayout(commands)
+            self.button(commands,"Copy Explore Command",lambda: self.pick_command("explore"))
+            self.button(commands,"Copy Find Station Command",lambda: self.pick_command("find"))
+            self.button(commands,"Copy Transport Command",self.copy_transport)
+            self.button(commands,"Mark Door",lambda: self.pick_command("door"))
+            commands.addStretch()
         self.layers = {}
-        for label in ("Occupancy Grid", "Human Density", "Robot Trail", "Stations"):
+        for label in ("Occupancy Grid", "Spills", "Human Density", "Robot Trail", "Stations"):
             control = Q.QCheckBox(label)
             control.setChecked(True)
             control.toggled.connect(self.apply_layers)
@@ -183,7 +199,7 @@ class MapViewerEditor(Q.QMainWindow):
         evidence_controls.addWidget(self.evidence_slider, 1)
         self.evidence_label = Q.QLabel("No evidence scores")
         evidence_controls.addWidget(self.evidence_label)
-        left.addWidget(Q.QLabel("White: free   |   Dark: occupied   |   Gray: unknown or filtered   |   Blue: human density"))
+        left.addWidget(Q.QLabel("White: free   |   Dark: occupied   |   Gray: unknown   |   Orange: reported spill   |   Blue: human density"))
         self.map_info = Q.QLabel("Open a saved survey.json to begin.")
         self.map_info.setWordWrap(True)
         left.addWidget(self.map_info)
@@ -230,7 +246,7 @@ class MapViewerEditor(Q.QMainWindow):
             self.open_map(Path(path))
 
     def open_map(self, path, facility=None):
-        path = path / "survey.json" if path.is_dir() else path
+        path = (path / "survey.json" if path.is_dir() else path).resolve()
         mission = path.parent
         target = mission / "offline_stations.json"
         try:
@@ -242,7 +258,10 @@ class MapViewerEditor(Q.QMainWindow):
             if facility is None:
                 possible = list((mission.parent.parent / "final").glob("*/run.json"))
                 facility = possible[0].parent if len(possible) == 1 else None
-            saved = load_stations(facility, target)
+            if self.live and "discovered_stations" in data:
+                saved = self.observed_stations(data)
+            else:
+                saved = load_stations(facility, target)
             samples = load_human_samples(mission)
             motion = mission / "motion.csv"
             trail = []
@@ -253,12 +272,14 @@ class MapViewerEditor(Q.QMainWindow):
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
             self.feedback.setText(f"Could not open map: {exc}")
             return
+        self.live_path = path if self.live else None
         self.snapshot, self.station_file = data, target
         self.grid, self.evidence = grid, evidence
         self.saved, self.draft = saved, deepcopy(saved)
         self.pages.setEnabled(True)
         x, y, w, h = self.extent()
         self.update_occupancy()
+        self.update_spills()
         self.heat_image.clear()
         if samples:
             density = human_detection_density((x, x+w, y, y+h), samples, .65)
@@ -279,6 +300,71 @@ class MapViewerEditor(Q.QMainWindow):
                               f"  |  {sum(n for _, _, n in samples)} human detections")
         self.feedback.setText("Add a station on a free cell, or select an existing station.")
 
+    @staticmethod
+    def observed_stations(data):
+        return {key: station(entry["type"],entry["position_m"],entry["yaw_rad"])
+                for key,entry in data.get("discovered_stations",{}).items()}
+
+    def refresh_map(self):
+        if not self.live_path:
+            return
+        try:
+            stamp = self.live_path.stat().st_mtime_ns
+            if stamp == self.live_stamp:
+                return
+            data = json.loads(self.live_path.read_text(encoding="utf-8"))
+            grid = np.asarray(data["grid"])
+            if grid.shape != (data["height"], data["width"]):
+                return
+            evidence = load_occupancy_evidence(self.live_path.with_name("occupancy_evidence.json"),data,grid)
+        except (OSError, ValueError, KeyError):
+            return
+        self.live_stamp, self.snapshot = stamp, data
+        self.grid, self.evidence = grid, evidence
+        self.update_occupancy()
+        self.update_spills()
+        try:
+            with self.live_path.with_name("motion.csv").open(encoding="utf-8",newline="") as stream:
+                trail = [(float(row["x_est_m"]),float(row["y_est_m"])) for row in csv.DictReader(stream)
+                         if row["x_est_m"] is not None and row["y_est_m"] is not None]
+            if trail:
+                self.trail.setData(*zip(*trail))
+        except (OSError, ValueError, KeyError):
+            pass
+        observed = self.observed_stations(data)
+        if observed != self.saved and self.saved == self.draft and not self.placing:
+            selected = self.selected
+            self.saved, self.draft = observed, deepcopy(observed)
+            self.station_choices(selected if selected in observed else None)
+        self.map_info.setText(f"Live map at {data['time_s']:.1f} sim s  |  {np.count_nonzero(grid >= 0):,} observed cells")
+
+    def pick_command(self, kind):
+        self.command_mode = kind
+        self.feedback.setText("Click the doorway to copy its coordinates." if kind == "door"
+                              else "Click the map to copy a command for this area.")
+
+    def copy_command(self, *tokens):
+        if not self.live_path:
+            return
+        tool = Path(__file__).with_name("warehouse_operator.py").resolve()
+        command = subprocess.list2cmdline(["python", str(tool), "--session", str(self.live_path.parent), *tokens])
+        Q.QApplication.clipboard().setText(command)
+        self.feedback.setText("Command copied. Paste it into PowerShell or Command Prompt.")
+
+    def copy_transport(self):
+        stations = self.snapshot.get("discovered_stations",{}) if self.snapshot else {}
+        pickups = [key for key,station_data in stations.items() if station_data["type"] == "Pickup"]
+        drops = [key for key,station_data in stations.items() if station_data["type"] == "Drop-off"]
+        if not pickups or not drops:
+            self.feedback.setText("Discover a pickup and a drop-off station first.")
+            return
+        pickup, ok = Q.QInputDialog.getItem(self,"Transport","Pickup",sorted(pickups),editable=False)
+        if not ok:
+            return
+        drop, ok = Q.QInputDialog.getItem(self,"Transport","Drop-off",sorted(drops),editable=False)
+        if ok:
+            self.copy_command(pickup,"to",drop)
+
     def update_occupancy(self):
         if self.grid is None:
             return
@@ -296,9 +382,28 @@ class MapViewerEditor(Q.QMainWindow):
                                                  np.where(occupied, 2, 1))], autoLevels=False)
         self.grid_image.setRect(C.QRectF(*self.extent()))
 
+    def update_spills(self):
+        spills = {spill["id"]: spill for spill in self.snapshot.get("reported_spills", [])}
+        for ident in self.spill_items.keys() - spills.keys():
+            self.plot.removeItem(self.spill_items.pop(ident))
+        for ident,spill in spills.items():
+            item = self.spill_items.get(ident)
+            if item is None:
+                item = Q.QGraphicsRectItem()
+                item.setPen(pg.mkPen("#b45309", width=2))
+                item.setBrush(G.QColor(251,146,60,110))
+                item.setToolTip(f"Reported spill: {ident}")
+                item.setZValue(1.5)
+                self.plot.addItem(item,ignoreBounds=True)
+                self.spill_items[ident] = item
+            x,y = spill["center"]
+            w,h = spill["size"]
+            item.setRect(x-w/2,y-h/2,w,h)
+            item.setVisible(self.layers["Spills"].isChecked())
+
     def apply_layers(self):
         for name, items in (("Occupancy Grid", [self.grid_image]), ("Human Density", [self.heat_image]),
-                            ("Robot Trail", [self.trail]), ("Stations", self.markers)):
+                            ("Robot Trail", [self.trail]), ("Stations", self.markers), ("Spills", self.spill_items.values())):
             for item in items:
                 item.setVisible(self.layers[name].isChecked())
         if self.roi is not None:
@@ -313,6 +418,16 @@ class MapViewerEditor(Q.QMainWindow):
             return
         mapped = self.view.mapSceneToView(scene)
         point = (mapped.x(), mapped.y())
+        if self.command_mode:
+            kind, self.command_mode = self.command_mode, None
+            tokens = [kind]
+            if kind == "find":
+                label, ok = Q.QInputDialog.getText(self,"Find Station","Marker ID, e.g. D03")
+                if not ok or not label.strip():
+                    return
+                tokens.append(label.strip().upper())
+            self.copy_command(*tokens,*(f"{value:.2f}" for value in point))
+            return
         if not self.placing:
             if name := self.nearby_station(scene):
                 self.station_list.setCurrentText(name)
@@ -613,9 +728,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("survey", type=Path, nargs="?", help="survey.json or its mission directory")
     parser.add_argument("--facility", type=Path, help="Facility log directory containing run.json")
+    parser.add_argument("--live", action="store_true", help="Watch the running survey and copy operator commands.")
     args = parser.parse_args()
     app = Q.QApplication(sys.argv[:1])
-    window = MapViewerEditor(args.survey, args.facility)
+    window = MapViewerEditor(args.survey, args.facility, args.live)
     window.show()
     sys.exit(app.exec())
 

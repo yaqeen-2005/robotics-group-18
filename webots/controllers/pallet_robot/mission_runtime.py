@@ -16,11 +16,13 @@ from docking import station_offset
 from mission_map import SurveyGrid, TrackedMap
 from mission_perception import EncounterMap
 from side_ranges import SideRangeArray, seam_beams
+from operator_mode import OperatorMode
 
 
 class MissionRuntime:
     def __init__(self, robot, step, front, motion, root, navigation=None):
         self.robot, self.root, self.dt = robot, root, step/1000.
+        self.repo = Path(os.getenv("G18_REPO",root.parent))
         self.rx = robot.getDevice('warehouse_events')
         self.rx.enable(step)
         self.tx = robot.getDevice('warehouse_commands')
@@ -76,6 +78,7 @@ class MissionRuntime:
             'cargo','motion_profile','radius_m','command_m_s','command_rad_s',
             'encoder_m_s','encoder_rad_s','encoder_accel_m_s2','lift_m'))
         self.last_measurement = None
+        self.operator = OperatorMode(self) if self.navigation is None else None
 
     def send(self, **fields):
         self.tx.send(json.dumps(fields,allow_nan=False).encode())
@@ -86,15 +89,26 @@ class MissionRuntime:
             self.rx.nextPacket()
             if packet.get('type')=='warehouse_status' and 'parking' in packet:
                 self.packet = packet
+            elif self.operator and packet.get('type')=='command_result':
+                self.operator.command_result(packet)
 
     def save_map(self, now):
         if not self.mapper or not self.mapper.grid.evidence:
             return
         snapshot = self.mapper.grid.snapshot((now,*self.mapper.pose),'warehouse')
+        if self.operator and (self.operator.enabled or self.operator.map_announced):
+            snapshot['discovered_stations'] = self.operator.stations
+        if self.packet:
+            x,y,yaw = self.packet['parking']
+            snapshot['parking_target'] = dict(x_m=x,y_m=y,yaw_rad=yaw)
+            snapshot['reported_spills'] = self.packet['reported_spills']
         path = self.out/'survey.json'
         tmp = path.with_suffix('.tmp')
         tmp.write_text(json.dumps(snapshot,separators=(',',':')))
-        tmp.replace(path)
+        try:
+            tmp.replace(path)
+        except PermissionError:
+            return  # A Windows viewer may briefly hold the previous snapshot open.
         if self.risks:
             self.risks.export()
 
@@ -144,7 +158,15 @@ class MissionRuntime:
         rail_phases = ('Dock at delivery','Leave pickup','Dock at pickup','Leave delivery')
         if self.active and self.mission.job and phase in rail_phases:
             centre = self.mission.job['pickup' if phase in ('Leave pickup','Dock at pickup') else 'dropoff']
-            wx,wy = px+c*x-s*y-centre[0],py+s*x+c*y-centre[1]
+            job = self.mission.job
+            station = job['station'] if phase in ('Leave pickup','Dock at pickup') else job['destination']
+            offset = station_offset(self.camera,station) if self.operator and self.operator.job_id else None
+            if offset is None:
+                wx,wy = px+c*x-s*y-centre[0],py+s*x+c*y-centre[1]
+            else:
+                ox,oy,angle = offset
+                cr,sr = math.cos(angle),math.sin(angle)
+                wx,wy = cr*(x-ox)+sr*(y-oy),-sr*(x-ox)+cr*(y-oy)
             rail = (abs(wx)<1.23) & (abs(abs(wy)-.58)<.115)
         # Project in the requested direction far enough to brake from the measured speed.
         distance = .16*v + math.copysign(actual_v**2/(2*profile.max_deceleration),actual_v)
@@ -171,7 +193,7 @@ class MissionRuntime:
                     return True
         return False
 
-    def step(self, now, frame, height, still, moving_lift, manual, takeover):
+    def step(self, now, frame, height, still, moving_lift, manual, takeover, operator_key=None):
         if self.navigation is None:
             self.read()
         p = self.packet
@@ -190,7 +212,7 @@ class MissionRuntime:
                 self.recovering_ros = True
             self.recovery_epoch = p['recovery_epoch']
             self.mission.invalidate()
-            if self.mission.phase=='Stopped' and p['autonomous'] and not self.pose_lost:
+            if self.mission.phase=='Stopped' and p['autonomous'] and not self.pose_lost and not (self.operator and self.operator.job_id):
                 self.blocked_since=None
                 self.path_failures=0
                 if self.mission.failed_phase=='Return to parking' and not p['carried_order']:
@@ -202,10 +224,14 @@ class MissionRuntime:
         if takeover and p['autonomous'] and self.rejected_epoch != p['mode_epoch']:
             self.rejected_epoch = p['mode_epoch']
             self.send(op='autonomous',value=False)
-        active = p['autonomous'] and self.rejected_epoch != p['mode_epoch']
+        if self.operator:
+            self.operator.poll(now,p,operator_key)
+        operated = self.operator is not None and self.operator.enabled
+        active = operated or (p['autonomous'] and self.rejected_epoch != p['mode_epoch'])
         if active and not self.active:
             self.path_failures = 0
-            self.mission.resume(p,self.mapper.pose,now)
+            if not operated:
+                self.mission.resume(p,self.mapper.pose,now)
             if not self.risks:
                 self.risks = EncounterMap(self.root,self.out,self.person_camera,p['parking'])
         elif self.active and not active:
@@ -239,6 +265,8 @@ class MissionRuntime:
         changed = False
         if not pending and not self.pose_lost and any(math.isfinite(r) for scan in scans for r in scan):
             changed = self.mapper.observe(now,scans)
+        if changed and operated and self.operator.mode in ('mapping','ready'):
+            self.operator.observe(now,self.mapper.pose,self.camera)
         if changed and active:
             self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None,
                                front_ranges=scans[0])
@@ -246,7 +274,7 @@ class MissionRuntime:
         if reports != self.last_spills:
             # Recheck the next segment on the updated grid. A report on the
             # opposite side of the hall must not discard a usable frontier.
-            self.next_grid = 0.
+            self.next_grid = self.next_save = 0.
             self.last_spills = reports
         if active and self.mapper.frames and now>=self.next_grid:
             # The static clearance experiment compares length at a fixed minimum
@@ -264,6 +292,15 @@ class MissionRuntime:
             stop |= any(j['status']=='in_transit' for j in p['output_pallets'])
         if stop:
             req = Request(stop=True)
+        elif operated:
+            if old_phase == 'Park at bay':
+                self.dock_anchor()
+            else:
+                self.operator.anchor(self.mapper,self.camera)
+            req = self.operator.step(now,self.mapper.pose,p,self.survey,self.camera,height,still,
+                                     self.gate.active_load==confirmed)
+            if takeover:
+                req = Request(stop=True)
         elif active:
             if old_phase in ('Dock at pickup','Dock at delivery','Leave pickup','Leave delivery','Lift','Lower','Park at bay'):
                 self.dock_anchor()
@@ -338,7 +375,9 @@ class MissionRuntime:
                 load,self.gate.motion.profile_name,self.mission.geometry(cargo),v,w,*frame.velocity,accel,height))
             self.last_measurement = now,actual
             self.next_log = now+.24
-        if active and self.mapper.frames and now>=self.next_save:
+        if active and self.mapper.frames and (now>=self.next_save or old_phase=='Park at bay' and self.mission.phase=='Dispatch'):
             self.save_map(now)
-            self.next_save = now+30.
+            self.next_save = now+(3. if operated else 30.)
+            if operated:
+                self.operator.publish()
         return v,w,req.lift
