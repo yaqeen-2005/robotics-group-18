@@ -81,8 +81,7 @@ class MissionRuntime:
             'cargo','motion_profile','radius_m','command_m_s','command_rad_s',
             'encoder_m_s','encoder_rad_s','encoder_accel_m_s2','lift_m'))
         self.last_measurement = None
-        self.traffic = (LiveTraffic(self.out) if not self.geometry_trial
-                        and traffic_enabled(robot.getWorldPath()) else None)
+        self.traffic = (LiveTraffic(self.out) if not self.geometry_trial and traffic_enabled(robot.getWorldPath()) else None)
         self.traffic_person_stop = False
         if self.traffic:
             print('[Adaptive traffic] Live learning enabled; logs:',self.out,flush=True)
