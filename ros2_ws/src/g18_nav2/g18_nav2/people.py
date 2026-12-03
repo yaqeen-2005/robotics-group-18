@@ -47,6 +47,8 @@ class Params:
     max_age_unseen: float = 4.0   # s while outside the sensor's view
     init_speed_sigma: float = 0.8
     mover_distance: float = 0.6   # m a track must travel before it counts as a mover
+    mover_idle: float = 6.0       # s standing still before a mover is dropped again
+                                  # (walkers stop for at most 4.5 s at a target)
 
 
 @dataclass
@@ -60,6 +62,7 @@ class Track:
     confirmed: bool = False
     origin: tuple = (0.0, 0.0)    # first detection
     travelled: float = 0.0        # furthest distance from origin so far, metres
+    last_moved: float = 0.0       # stamp when the track was last seen walking
     params: Params = field(default_factory=Params, repr=False)
 
     @property
@@ -97,11 +100,19 @@ class Track:
         if self.hits >= self.params.confirm_hits:
             self.confirmed = True
         self.travelled = max(self.travelled, math.dist(self.origin, (det.x, det.y)))
+        if self.moving:
+            self.last_moved = self.stamp
 
     @property
     def mover(self):
-        """Has walked somewhere: a person (or vehicle), not a rack leg."""
-        return self.confirmed and self.travelled >= self.params.mover_distance
+        """Walked somewhere recently: a person (or vehicle), not a rack leg.
+
+        Standing still longer than any walker pauses drops the label again;
+        otherwise a track that once moved and then latched onto a static
+        cluster (e.g. where a forklift just left) stays a "person" for ever.
+        """
+        return (self.confirmed and self.travelled >= self.params.mover_distance
+                and self.stamp - self.last_moved <= self.params.mover_idle)
 
     def predict(self, horizon=3.0, step=0.25) -> List[Waypoint]:
         """Mean path and growing uncertainty for the next `horizon` seconds."""

@@ -14,12 +14,12 @@ layer's job and collision_monitor stays the last line of defence.
     ros2 run g18_nav2 people_tracker --ros-args -p use_sim_time:=true
 """
 import math
+from collections import deque
 
 import rclpy
 from geometry_msgs.msg import Point
 from nav2_msgs.msg import CostmapFilterInfo
 from nav_msgs.msg import OccupancyGrid
-from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -47,31 +47,69 @@ class PeopleTrackerNode(Node):
         self.rate = self.declare_parameter('publish_hz', 5.0).value
         self.tracker = PeopleTracker()
         self.tf = Buffer()
-        TransformListener(self.tf, self)
+        TransformListener(self.tf, self, spin_thread=True)
+        self.queue = deque()            # scans waiting for odom -> scanner at their stamp
+        self.scans = self.dropped = 0
         self.mask_pub = self.create_publisher(OccupancyGrid, '/people/mask', LATCHED)
         self.info_pub = self.create_publisher(CostmapFilterInfo, '/people/filter_info', LATCHED)
         self.marker_pub = self.create_publisher(MarkerArray, '/people/markers', 10)
-        self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, '/scan', lambda m: self.queue.append(m),
+                                 qos_profile_sensor_data)
+        self.create_timer(0.05, self.drain)
         self.last_publish = None
         self.publish_info()
         self.publish_mask([], None)     # the filter waits for a first mask
 
-    def lookup(self, child, stamp):
-        """(x, y, yaw) of `child` in the map frame at `stamp`, or latest."""
-        for when in (stamp, Time()):
-            try:
-                t = self.tf.lookup_transform(self.frame, child, when,
-                                             timeout=Duration(seconds=0.05)).transform
-                return t.translation.x, t.translation.y, yaw_of(t.rotation)
-            except TransformException:
-                continue
-        return None
+    def lookup(self, parent, child, when):
+        """(x, y, yaw) of `child` in `parent` at time `when`, or None (never blocks)."""
+        try:
+            t = self.tf.lookup_transform(parent, child, when).transform
+        except TransformException:
+            return None
+        return t.translation.x, t.translation.y, yaw_of(t.rotation)
 
-    def on_scan(self, scan):
+    def scan_pose(self, frame, stamp):
+        """Scanner pose in map at the scan's own time, or None if not known yet.
+
+        A later pose would make every wall seem to move while the robot turns
+        (and become a "walker").  odom -> scanner is exact at the stamp (it
+        arrives a few ms after the scan); slam_toolbox's map -> odom is only
+        published every second or so, but it is a slow correction: use the latest.
+        """
+        odom = self.lookup('odom', frame, stamp)
+        corr = self.lookup(self.frame, 'odom', Time())
+        if odom is None or corr is None:
+            return None
+        cx, cy, cyaw = corr
+        c, s = math.cos(cyaw), math.sin(cyaw)
+        return cx + c * odom[0] - s * odom[1], cy + s * odom[0] + c * odom[1], cyaw + odom[2]
+
+    def drain(self):
+        """Process queued scans in order once their pose is known.
+
+        Never wait inside a callback: rclpy's lookup_transform(timeout=...)
+        did not reliably wait under sim time, and every scan was dropped.
+        """
+        while self.queue:
+            scan = self.queue[0]
+            pose = self.scan_pose(scan.header.frame_id, Time.from_msg(scan.header.stamp))
+            if pose is None:
+                age = (Time.from_msg(self.queue[-1].header.stamp)
+                       - Time.from_msg(scan.header.stamp)).nanoseconds * 1e-9
+                if age < 1.0:
+                    return                  # not yet: try again on the next tick
+                self.queue.popleft()
+                self.dropped += 1
+                if self.dropped % 50 == 1:
+                    self.get_logger().warn(f'no pose at scan time: dropped {self.dropped} '
+                                           f'of {self.scans + self.dropped} scans')
+                continue
+            self.queue.popleft()
+            self.scans += 1
+            self.on_scan(scan, pose)
+
+    def on_scan(self, scan, pose):
         stamp = Time.from_msg(scan.header.stamp)
-        pose = self.lookup(scan.header.frame_id, stamp)
-        if pose is None:
-            return
         sx, sy, syaw = pose
         c, s = math.cos(syaw), math.sin(syaw)
         found = candidates(scan.ranges, scan.angle_min, scan.angle_increment,
@@ -92,7 +130,7 @@ class PeopleTrackerNode(Node):
             return
         self.last_publish = now
         disks = predicted_disks(self.tracker, horizon=self.horizon)
-        robot = self.lookup('base_link', stamp)
+        robot = self.lookup(self.frame, 'base_link', Time())
         self.publish_mask(disks, robot[:2] if robot else None)
         self.publish_markers(scan.header.stamp)
 

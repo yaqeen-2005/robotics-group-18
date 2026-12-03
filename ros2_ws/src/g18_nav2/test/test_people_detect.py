@@ -84,3 +84,32 @@ def test_mask_never_marks_unknown():
     assert rasterize([]).data == [0]
     m = rasterize([(0.25, 0.5, 0.0, 0.6, 1), (2.0, 3.0, 1.0, 0.8, 1)], robot=(0.0, 0.0))
     assert min(m.data) == 0
+
+
+def test_a_cluster_with_something_nearer_beside_it_is_not_a_person():
+    """A wall piece peeking out behind a nearer box is not standing in the open."""
+    ranges = raycast([(2.0, 0.0, 0.5), (2.9, 0.68, 0.25)])
+    found = candidates(ranges, AMIN, INC, 0.1, MAXR)
+    assert not any(math.dist(f, (2.9, 0.68)) < 0.3 for f in found)
+
+
+def test_people_beyond_eight_metres_are_ignored():
+    assert candidates(raycast([(10.0, 0.0, 0.3)]), AMIN, INC, 0.1, MAXR) == []
+
+
+def test_a_mover_that_stops_for_good_is_dropped():
+    tracker = PeopleTracker()
+    x, t = 0.0, 0.0
+    for _ in range(30):                        # walk 1.5 m in 3 s
+        t += 0.1
+        x += 0.05
+        tracker.update(t, [Detection(x, 0.0)])
+    assert tracker.movers
+    for _ in range(40):                        # 4 s still: a walker's pause, keep it
+        t += 0.1
+        tracker.update(t, [Detection(x, 0.0)])
+    assert tracker.movers
+    for _ in range(40):                        # 8 s in total: no walker pauses that long
+        t += 0.1
+        tracker.update(t, [Detection(x, 0.0)])
+    assert not tracker.movers
