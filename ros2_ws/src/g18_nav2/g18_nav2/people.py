@@ -9,7 +9,8 @@ straight to a random target, stop, then head somewhere new.  No model can see
 those changes coming, so instead the process noise is tuned (on a replica of
 the Webots walker) so that a track re-converges within about half a second of
 a turn or stop, and the predicted uncertainty is calibrated: the 2-sigma disk
-1 s ahead contains the person about 95 % of the time.  A separate manoeuvre
+1 s ahead contains the person >= 92 % of the time for walkers at 0.4-0.9 m/s
+(demo worlds 0.38-0.72, final_warehouse 0.76-0.92).  A separate manoeuvre
 detector was tried and made no measurable difference at this tuning.
 """
 import math
@@ -37,7 +38,7 @@ class Waypoint(NamedTuple):
 
 @dataclass
 class Params:
-    accel_noise: float = 0.35     # m/s^2; tuned, see the module docstring
+    accel_noise: float = 0.45     # m/s^2; tuned, see the module docstring
     max_speed: float = 1.2        # m/s, cap for predictions
     stop_speed: float = 0.12      # below this a person is predicted to stand
     gate_dist: float = 1.0        # metres, hard limit on association
@@ -45,6 +46,7 @@ class Params:
     max_age: float = 1.0          # s without a detection while in view
     max_age_unseen: float = 4.0   # s while outside the sensor's view
     init_speed_sigma: float = 0.8
+    mover_distance: float = 0.6   # m a track must travel before it counts as a mover
 
 
 @dataclass
@@ -56,6 +58,8 @@ class Track:
     last_seen: float
     hits: int = 1
     confirmed: bool = False
+    origin: tuple = (0.0, 0.0)    # first detection
+    travelled: float = 0.0        # furthest distance from origin so far, metres
     params: Params = field(default_factory=Params, repr=False)
 
     @property
@@ -92,6 +96,12 @@ class Track:
         self.last_seen = self.stamp
         if self.hits >= self.params.confirm_hits:
             self.confirmed = True
+        self.travelled = max(self.travelled, math.dist(self.origin, (det.x, det.y)))
+
+    @property
+    def mover(self):
+        """Has walked somewhere: a person (or vehicle), not a rack leg."""
+        return self.confirmed and self.travelled >= self.params.mover_distance
 
     def predict(self, horizon=3.0, step=0.25) -> List[Waypoint]:
         """Mean path and growing uncertainty for the next `horizon` seconds."""
@@ -122,6 +132,16 @@ class PeopleTracker:
     @property
     def tracks(self) -> List[Track]:
         return [t for t in self._tracks if t.confirmed]
+
+    @property
+    def movers(self) -> List[Track]:
+        """Confirmed tracks that have moved; a LiDAR-only person must move first.
+
+        A warehouse is full of person-sized clusters (rack legs, pallet
+        corners).  They are tracked too, so they cannot steal a walker's
+        detections, but only tracks that have travelled count as people.
+        """
+        return [t for t in self._tracks if t.mover]
 
     def update(self, stamp: float, detections: Sequence[Detection],
                in_view: Optional[Callable[[float, float], bool]] = None) -> List[Track]:
@@ -173,7 +193,7 @@ class PeopleTracker:
         P = np.diag([det.sigma ** 2, det.sigma ** 2,
                      p.init_speed_sigma ** 2, p.init_speed_sigma ** 2])
         track = Track(self._next_id, np.array([det.x, det.y, 0.0, 0.0]), P,
-                      stamp, stamp, params=p)
+                      stamp, stamp, origin=(det.x, det.y), params=p)
         track.confirmed = p.confirm_hits <= 1
         self._next_id += 1
         return track
@@ -187,7 +207,7 @@ def predicted_disks(tracker: PeopleTracker, horizon=3.0, step=0.25,
     marking a huge disk would only freeze the robot.
     """
     disks = []
-    for track in tracker.tracks:
+    for track in tracker.movers:
         for w in track.predict(horizon, step):
             r = person_radius + k * w.sigma
             if r > max_radius:

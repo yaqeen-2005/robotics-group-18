@@ -94,6 +94,11 @@ def generate_launch_description():
                   condition=IfCondition(EqualsSubstitution(LaunchConfiguration('planner'), 'astar')),
                   parameters=[{'use_sim_time': True}])
 
+    # Tracks walking people on /scan and publishes where they are about to be as a
+    # second keepout mask; like spill_keepout, the costmaps wait for its first mask.
+    people = Node(package='g18_nav2', executable='people_tracker', output='screen',
+                  parameters=[{'use_sim_time': True}])
+
     rviz = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'rviz_launch.py')),
         condition=IfCondition(LaunchConfiguration('rviz')),
@@ -117,5 +122,6 @@ def generate_launch_description():
         spill_keepout,
         astar,
         escape,
+        people,
         rviz,
     ])

@@ -36,6 +36,7 @@ setup(
             'cargo_manager = g18_nav2.cargo_manager:main',
             'astar_planner = g18_nav2.astar_planner:main',
             'escape = g18_nav2.escape:main',
+            'people_tracker = g18_nav2.people_tracker:main',
         ],
     },
 )

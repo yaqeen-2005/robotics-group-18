@@ -37,7 +37,7 @@ controller_server:
     use_realtime_priority: false
     progress_checker: {plugin: 'nav2_controller::SimpleProgressChecker', required_movement_radius: 0.3,
       movement_time_allowance: 15.0}
-    general_goal_checker: {stateful: true, plugin: 'nav2_controller::SimpleGoalChecker', xy_goal_tolerance: 0.10,
+    general_goal_checker: {stateful: true, plugin: 'nav2_controller::SimpleGoalChecker', xy_goal_tolerance: 0.1,
       yaw_goal_tolerance: 0.4}
     FollowPath: {plugin: 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController', desired_linear_vel: 0.5,
       lookahead_dist: 1.0, min_lookahead_dist: 0.7, max_lookahead_dist: 1.8, lookahead_time: 1.5, use_velocity_scaled_lookahead_dist: true,
@@ -72,8 +72,9 @@ local_costmap:
         scan: {topic: /scan, data_type: LaserScan, clearing: true, marking: true, max_obstacle_height: 2.0,
           min_obstacle_height: 0.0, raytrace_max_range: 12.0, raytrace_min_range: 0.0, obstacle_max_range: 11.5,
           obstacle_min_range: 0.0}
-      filters: [keepout_filter]
+      filters: [keepout_filter, people_filter]
       keepout_filter: {plugin: 'nav2_costmap_2d::KeepoutFilter', enabled: true, filter_info_topic: /costmap_filter_info}
+      people_filter: {plugin: 'nav2_costmap_2d::KeepoutFilter', enabled: true, filter_info_topic: /people/filter_info}
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -99,8 +100,9 @@ global_costmap:
       rolling_window: true
       width: 160
       height: 160
-      filters: [keepout_filter]
+      filters: [keepout_filter, people_filter]
       keepout_filter: {plugin: 'nav2_costmap_2d::KeepoutFilter', enabled: true, filter_info_topic: /costmap_filter_info}
+      people_filter: {plugin: 'nav2_costmap_2d::KeepoutFilter', enabled: true, filter_info_topic: /people/filter_info}
 map_saver:
   ros__parameters: {save_map_timeout: 5.0, free_thresh_default: 0.25, occupied_thresh_default: 0.65, map_subscribe_transient_local: true,
     use_sim_time: true}
