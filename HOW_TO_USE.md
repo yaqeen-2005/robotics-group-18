@@ -67,7 +67,7 @@ Tap these keys rather than holding them.
 
 ## Survey and operator transport
 
-For setup, key bindings, and the command reference, see the [Webots Operator Guide](webots/OPERATOR_GUIDE.md).
+Tested on Windows with Webots R2025a. From the repository root, run `python -m pip install -r webots\requirements.txt` in Command Prompt (CMD). Follow the [Windows quick start](webots/OPERATOR_GUIDE.md#windows-quick-start-tested-with-webots-r2025a) to open the operator prompt and live map in separate CMD windows and dispatch your first delivery.
 
 Open `compact_evaluation.wbt` or `demo_spill.wbt` and press Play. `B` starts or stops the original
 automatic warehouse deliveries. To use the operator workflow, keep `B` off.

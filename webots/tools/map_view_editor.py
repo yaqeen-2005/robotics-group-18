@@ -190,7 +190,8 @@ class MapViewerEditor(Q.QMainWindow):
             self.plot.addItem(item)
         evidence_controls = Q.QHBoxLayout()
         left.addLayout(evidence_controls)
-        evidence_controls.addWidget(Q.QLabel("Min. Occupancy Evidence"))
+        evidence_title = Q.QLabel("Min. Occupancy Evidence")
+        evidence_controls.addWidget(evidence_title)
         self.evidence_slider = Q.QSlider(C.Qt.Orientation.Horizontal)
         self.evidence_slider.setRange(1, 8)
         self.evidence_slider.setEnabled(False)
@@ -199,6 +200,9 @@ class MapViewerEditor(Q.QMainWindow):
         evidence_controls.addWidget(self.evidence_slider, 1)
         self.evidence_label = Q.QLabel("No evidence scores")
         evidence_controls.addWidget(self.evidence_label)
+        # Evidence scores are optional and the live mapper does not export them.
+        for widget in (evidence_title, self.evidence_slider, self.evidence_label):
+            widget.hide()
         left.addWidget(Q.QLabel("White: free   |   Dark: occupied   |   Gray: unknown   |   Orange: reported spill   |   Blue: human density"))
         self.map_info = Q.QLabel("Open a saved survey.json to begin.")
         self.map_info.setWordWrap(True)

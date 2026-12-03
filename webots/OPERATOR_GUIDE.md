@@ -1,16 +1,18 @@
 ﻿# Webots Operator Guide
 
-## Start a session
+## Windows quick start (tested with Webots R2025a)
 
-1. Open a warehouse world in Webots and press **Play**. Start with `compact_evaluation.wbt` for several stations, or `demo_spill.wbt` for the two-pallet spill demonstration.
-2. Click the simulation viewport before using the keyboard. Keep Webots running while sending commands from a terminal.
-3. The Webots console prints an **Operator Console** command for the current session. Copy the command that follows `[Operator] Console:` into PowerShell or Command Prompt. Each Webots run has its own session path.
+Open Command Prompt (CMD) in the repository root, the folder containing `HOW_TO_USE.md`. Install the dependencies once using the Python environment you will use for the viewer and operator console.
 
-The map viewer depends on NumPy, PySide6 and PyQtGraph. To install them into the Python environment that opens the viewer, run the following command.
-
-```powershell
-python -m pip install numpy PySide6-Essentials "pyqtgraph==0.13.7"
+```bat
+python -m pip install -r webots\requirements.txt
 ```
+
+1. In Webots, open `webots/worlds/demo_spill.wbt`, press **Play**, click the 3D view and press **M** with automatic delivery (**B**) off.
+2. In a separate CMD window, paste the complete command printed after `[Operator] Console:` in the Webots log. This opens the `warehouse>` prompt. Keep Webots playing while sending commands. Each restart prints a new session path.
+3. After the first survey snapshot, paste the command after `[Operator] Map viewer:` into a **second CMD window** to see the live map. Commands copied by the viewer are complete shell commands; run them in a spare CMD. If using a virtual environment, activate it in each CMD window first.
+4. At `warehouse>`, type `status`. Once it lists both `P01` and `D01`, type `finish` if the survey is still running. If a station is missing, use **Copy Find Station Command** in the viewer to search near a point you select.
+5. Click the Webots 3D view and press **T**. Back at `warehouse>`, type `P01 to D01` when the pickup has a ready pallet. The robot delivers it and returns to its starting bay.
 
 ## Choose a mode
 

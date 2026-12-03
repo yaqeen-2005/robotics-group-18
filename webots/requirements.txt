@@ -1,0 +1,6 @@
+-r ../ros2_ws/src/camera/requirements.txt
+-r ../ros2_ws/src/navigation/requirements.txt
+
+scipy
+PySide6-Essentials
+pyqtgraph==0.13.7
