@@ -70,10 +70,14 @@ def generate_launch_description():
                 source_file=params, root_key='', convert_types=True,
                 param_rewrites={'default_nav_to_pose_bt_xml':
                                 os.path.join(pkg, 'behavior_trees', 'navigate_to_pose_astar.xml')})
+        # namespace must be explicit: nav2_bringup's rviz_launch.py declares
+        # namespace:=navigation, which leaks into this (event-started) include
+        # and nests every parameter under "navigation:" - controller_server then
+        # falls back to DWB and fails with "No critics defined for FollowPath".
         return [IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'navigation_launch.py')),
             launch_arguments={'use_sim_time': 'true', 'params_file': params_file,
-                              'autostart': 'true'}.items())]
+                              'autostart': 'true', 'namespace': ''}.items())]
 
     # The costmaps' KeepoutFilter waits for a mask; without this node they never
     # become current and no path is planned. It publishes an empty mask at start.
