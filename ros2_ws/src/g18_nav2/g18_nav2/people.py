@@ -48,6 +48,9 @@ class Params:
     init_speed_sigma: float = 0.8
     mover_distance: float = 0.6   # m a track must travel before it counts as a mover
     mover_idle: float = 6.0       # s standing still before a mover is dropped again
+    report_unseen: float = 1.0    # s unseen before a mover is no longer reported (the
+                                  # track is kept for re-matching): coasting at the old
+                                  # velocity was most of the remaining false reports
                                   # (walkers stop for at most 4.5 s at a target)
 
 
@@ -111,8 +114,10 @@ class Track:
         otherwise a track that once moved and then latched onto a static
         cluster (e.g. where a forklift just left) stays a "person" for ever.
         """
-        return (self.confirmed and self.travelled >= self.params.mover_distance
-                and self.stamp - self.last_moved <= self.params.mover_idle)
+        p = self.params
+        return (self.confirmed and self.travelled >= p.mover_distance
+                and self.stamp - self.last_moved <= p.mover_idle
+                and self.stamp - self.last_seen <= p.report_unseen)
 
     def predict(self, horizon=3.0, step=0.25) -> List[Waypoint]:
         """Mean path and growing uncertainty for the next `horizon` seconds."""

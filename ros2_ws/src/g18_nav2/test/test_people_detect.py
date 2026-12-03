@@ -113,3 +113,20 @@ def test_a_mover_that_stops_for_good_is_dropped():
         t += 0.1
         tracker.update(t, [Detection(x, 0.0)])
     assert not tracker.movers
+
+
+def test_a_mover_out_of_sight_is_kept_but_not_reported():
+    tracker = PeopleTracker()
+    x, t = 0.0, 0.0
+    for _ in range(30):
+        t += 0.1
+        x += 0.05
+        tracker.update(t, [Detection(x, 0.0)])
+    [mover] = tracker.movers
+    for _ in range(15):                        # 1.5 s behind the robot
+        t += 0.1
+        tracker.update(t, [], in_view=lambda px, py: False)
+    assert tracker.movers == [] and [tr.id for tr in tracker.tracks] == [mover.id]
+    t += 0.1
+    tracker.update(t, [Detection(x + 0.75, 0.0)])   # back in view: same track again
+    assert [m.id for m in tracker.movers] == [mover.id]
