@@ -193,7 +193,13 @@ class Facility:
         for lane,job in enumerate(self.dispatch.jobs):
             y=feed['lanes_y'][lane]
             if job is None:
-                job=self.dispatch.allocate(lane,self.now,clear((feed['source_x'],y),.95,.92))
+                if CFG.get('repeat_sequence') and CFG.get('sequence'):
+                    # Staged pallets appear at the pickup stand, not the belt source.
+                    dx,dy = PROFILES[CFG['sequence'][lane]]['deck_size'][:2]
+                    spawn_clear = clear((feed['x'],y),dx/2,dy/2)
+                else:
+                    spawn_clear = clear((feed['source_x'],y),.95,.92)
+                job=self.dispatch.allocate(lane,self.now,spawn_clear)
                 if job:
                     staged = bool(CFG.get('sequence'))
                     if staged:
