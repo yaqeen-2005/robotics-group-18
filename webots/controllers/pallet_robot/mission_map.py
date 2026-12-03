@@ -48,17 +48,28 @@ class TrackedMap(LiveMapper):
         if not self.history or now - self.history[-1][0] >= .064 - 1e-6:
             self.history.append((now, self.pose))
 
-    def observe(self, now, scans):
+    def observe(self, now, scans, *, dynamic_indices=None):
         if now - self.last_scan < .42:
             return False
         moved = (self.last_pose is not None and (math.dist(self.pose[:2], self.last_pose[:2]) > .12
                  or abs(math.remainder(self.pose[2]-self.last_pose[2], math.tau)) > .08))
         if moved:
-            self.pose = self.align(self.pose, scans[0])
+            # Dynamic returns are not stable scan-matching landmarks.
+            align_scan = scans[0]
+            if dynamic_indices:
+                align_scan = list(align_scan)
+                for index in dynamic_indices:
+                    align_scan[index] = math.inf
+            self.pose = self.align(self.pose, align_scan)
         undo = {}
+        moving_hits, all_free, all_hits = set(), set(), set()
         self.observations.clear()
-        for device, scan in zip(self.scanners,scans):
-            free, hits = device.update(self.pose, scan, clear_to_max=True, undo=undo)
+        for index, (device, scan) in enumerate(zip(self.scanners,scans)):
+            free, hits = device.update(self.pose, scan, clear_to_max=True, undo=undo,
+                dynamic_indices=(dynamic_indices or ()) if index == 0 else (),
+                dynamic_hits=moving_hits)
+            all_free.update(free)
+            all_hits.update(hits)
             self.observations.update(dict.fromkeys(free, False))
             self.observations.update(dict.fromkeys(hits, True))
         # The occupied chassis is itself evidence of a traversed patch of floor.
@@ -70,6 +81,9 @@ class TrackedMap(LiveMapper):
                     pt = cx+dx, cy+dy
                     undo.setdefault(pt, self.grid.evidence.get(pt))
                     self.grid.evidence[pt] = -8
+                    all_free.add(pt)
+        if dynamic_indices is not None or self.grid.dynamic_cells:
+            self.grid.update_dynamic_layer(now, all_free, all_hits, moving_hits)
         self.journal.append((now, undo))
         self.frames += 1
         self.last_scan, self.last_pose = now, self.pose
@@ -96,8 +110,9 @@ class TrackedMap(LiveMapper):
 
 class SurveyGrid:
     """Planning snapshot bounded by observations, with a separately updated spill mask."""
-    def __init__(self, mapper, spills, risks=None):
-        evidence = mapper.evidence
+    def __init__(self, mapper, spills, risks=None, traffic=None):
+        evidence = (mapper.planning_evidence() if hasattr(mapper, 'planning_evidence')
+                    else mapper.evidence)
         keys = np.asarray(list(evidence), dtype=int)
         self.res = mapper.resolution
         self.origin = keys.min(axis=0) - 2
@@ -116,6 +131,7 @@ class SurveyGrid:
             dy = np.maximum(0.,abs((yy+self.origin[1]+.5)*self.res-cy)-h/2)
             self.distance = np.minimum(self.distance,np.hypot(dx,dy))
         self.risks = risks
+        self.traffic = traffic
         self._frontiers = None
 
     def xy(self, cell):
@@ -140,7 +156,7 @@ class SurveyGrid:
         graph = coo_matrix((np.ones(len(a)),(a,b)),shape=(free.size,free.size)).tocsr()
         return dijkstra(graph,directed=False,indices=indices[origin[1],origin[0]],unweighted=True).reshape(free.shape)
 
-    def frontier_distances(self, dest, radius):
+    def frontier_distances(self, dest, radius, excluded=None):
         """Estimate remaining travel around observed walls to rank exploration goals."""
         if not self.inside(dest):
             return None
@@ -153,6 +169,8 @@ class SurveyGrid:
             dx = np.maximum(0.,abs((xx+self.origin[0]+.5)*self.res-x)-w/2)
             dy = np.maximum(0.,abs((yy+self.origin[1]+.5)*self.res-y)-h/2)
             free &= np.hypot(dx,dy)>=radius+self.res/math.sqrt(2)
+        if excluded is not None:
+            free &= ~excluded
         if not free[dest[1],dest[0]]:
             return None
         return self.travel_distances(free,dest)*self.res
@@ -174,12 +192,38 @@ class SurveyGrid:
             cells[y//scale,x//scale] = '@'
         return [''.join(row) for row in cells[::-1]]
 
-    def route(self, start, goal, radius, *, explore=False, visited=(), detour=None, rng=None):
+    def route(self, start, goal, radius, *, explore=False, visited=(), detour=None, rng=None, speed=.45, execute=False, frontier_avoid=(), traffic_avoid=()):
         free = self.mask(radius)
         if detour:
             bx,by = self.cell(detour[0])
             yy,xx = np.ogrid[:free.shape[0],:free.shape[1]]
             free &= ((xx-bx)**2+(yy-by)**2)*self.res**2 > .65**2
+        # These exclusions are temporary planning constraints, not occupancy
+        # evidence. Keep the current pose available for a safe retreat.
+        # Use the same exclusion geometry for both kinds of failed approach.
+        # The full disks also constrain optimistic frontier-to-goal estimates.
+        excluded = np.zeros(free.shape, dtype=bool)
+        avoid_regions = [(block, 0., max(2.,radius+.8)) for _,block,_ in frontier_avoid]
+        avoid_regions += [(block, heading, max(2.,radius+.8)) for block,heading,_ in traffic_avoid]
+        # Temporary route exclusions are independent of the measured occupancy.
+        # If already inside one, allow only the outward side of the current pose
+        # as an exit. Never make an occupied or unknown cell traversable.
+        if avoid_regions:
+            yy,xx = np.ogrid[:free.shape[0],:free.shape[1]]
+            wx = (xx+self.origin[0]+.5)*self.res
+            wy = (yy+self.origin[1]+.5)*self.res
+            for (bx,by), heading, extent in avoid_regions:
+                extent += self.res/math.sqrt(2)
+                dx,dy = start[0]-bx,start[1]-by
+                distance = math.hypot(dx,dy)
+                blocked = (wx-bx)**2+(wy-by)**2 <= extent**2
+                excluded |= blocked
+                if distance <= extent+self.res:
+                    ux,uy = ((dx/distance,dy/distance) if distance>.01
+                             else (-math.cos(heading),-math.sin(heading)))
+                    retreat = ((wx-start[0])*ux+(wy-start[1])*uy >= -self.res/math.sqrt(2))
+                    blocked &= ~retreat
+                free &= ~blocked
         source, dest = self.cell(start), self.cell(goal)
         if not self.inside(source):
             return [], False
@@ -212,16 +256,22 @@ class SurveyGrid:
             fx, fy = np.array(self._frontiers).T
             ys, xs = nearest[:, fy, fx]
             keep = np.hypot(xs-fx, ys-fy)*self.res < radius + 1.1
-            observed = self.raw == 0
+            observed = (self.raw == 0) & ~excluded
             candidates = {(x,y) for x,y,tx,ty in zip(xs[keep],ys[keep],fx[keep],fy[keep])
-                          if segment_clear(observed,(x,y),(tx,ty))}
+                          if not excluded[ty,tx] and segment_clear(observed,(x,y),(tx,ty))}
             travel = self.travel_distances(reachable,source)*self.res
-            remaining = self.frontier_distances(dest,radius)
+            remaining = self.frontier_distances(dest,radius,excluded=excluded if avoid_regions else None)
             if remaining is not None and not any(np.isfinite(remaining[y,x]) for x,y in candidates):
                 remaining = None
             def score(cell):
                 xy = self.xy(cell)
                 if math.dist(start, xy) < .85 or any(math.dist(xy, v) < 1.65 for v in visited):
+                    return math.inf
+                if any(math.dist(xy, frontier) < 2.5 or math.dist(xy, blocked) < 2.5
+                       for frontier, blocked, _ in frontier_avoid):
+                    return math.inf
+                if any(math.dist(xy, block) < max(2.5,radius+1.3)
+                       for block, _, _ in traffic_avoid):
                     return math.inf
                 distance = remaining[cell[1],cell[0]] if remaining is not None else math.dist(xy,goal)
                 return distance + .85*travel[cell[1],cell[0]]
@@ -241,12 +291,19 @@ class SurveyGrid:
                 dest = rng.choices([cell for _,cell in choices],weights=weights,k=1)[0]
         grid = np.where(free, 0, 100).tolist()
         attributes = self.risks.for_plan(self,radius) if self.risks else None
-        cells = plan_path(grid, source, dest, attributes)
+        if self.traffic is not None:
+            cells = self.traffic.plan(grid,source,dest,origin=self.origin,resolution=self.res,
+                                      speed=speed,attributes=attributes,known=direct,
+                                      execute=execute,allow_probe=not bool(detour or frontier_avoid or traffic_avoid))
+        else:
+            cells = plan_path(grid, source, dest, attributes)
         if not cells:
             return [], False
         # Preserve detours chosen for encounter risk while straightening clear segments.
         roomy = free & (self.distance >= radius + self.res/math.sqrt(2) + .23)
         smooth_free = self.risks.smoothing_mask(self, roomy) if self.risks else roomy
+        if self.traffic is not None:
+            smooth_free = self.traffic.smoothing_mask(smooth_free,self.origin,self.res)
         corners = shortcut(cells, smooth_free)
         # Consecutive points on the same straight run trace the identical swept
         # segment. Keep its endpoint so speed control does not brake at every cell.

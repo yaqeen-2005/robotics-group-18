@@ -15,6 +15,7 @@ from delivery import Delivery, Request
 from docking import station_offset
 from mission_map import SurveyGrid, TrackedMap
 from mission_perception import EncounterMap
+from live_traffic import LiveTraffic, enabled as traffic_enabled
 from side_ranges import SideRangeArray, seam_beams
 
 
@@ -38,6 +39,10 @@ class MissionRuntime:
                     rays.append((index,ray))
             self.seam_sensors.append(rays)
         self.geometry_trial = Path(robot.getWorldPath()).stem=='demo_clearance'
+        # Same mapping for baseline and adaptive runs in the traffic demo.
+        # Native planner only; do not change the ROS or other demonstrations.
+        self.dynamic_mapping = (Path(robot.getWorldPath()).stem=='demo_adaptive_traffic'
+                                and navigation is None)
         self.navigation = navigation
         self.camera = robot.getDevice('dock_camera')
         self.camera.enable(step*4)
@@ -76,6 +81,16 @@ class MissionRuntime:
             'cargo','motion_profile','radius_m','command_m_s','command_rad_s',
             'encoder_m_s','encoder_rad_s','encoder_accel_m_s2','lift_m'))
         self.last_measurement = None
+        self.traffic = (LiveTraffic(self.out) if not self.geometry_trial and traffic_enabled(robot.getWorldPath()) else None)
+        self.traffic_person_stop = False
+        if self.traffic:
+            print('[Adaptive traffic] Live learning enabled; logs:',self.out,flush=True)
+        if self.dynamic_mapping:
+            print('[Dynamic mapping] Camera-associated temporary obstacle layer enabled',flush=True)
+            self.dynamic_log = self.out/'dynamic_mapping.csv'
+            with self.dynamic_log.open('w',newline='',encoding='utf-8') as stream:
+                csv.writer(stream).writerow(('time_s','tagged_beams','dynamic_hit_cells',
+                    'cleared_cells','active_cells','unconfirmed_cells','static_overlap_cells'))
 
     def send(self, **fields):
         self.tx.send(json.dumps(fields,allow_nan=False).encode())
@@ -122,6 +137,8 @@ class MissionRuntime:
         if abs(v)+abs(w)+abs(actual_v)+abs(actual_w)<.015:
             return False
         if self.risks and now < self.risks.person_until and v > 0.:
+            self.traffic_person_stop = True
+            self.obstacle = 'Camera-confirmed person'
             return True
         chunks = []
         for scan,(cs,sn,sx,sy,min_range) in zip(scans,self._directions):
@@ -176,6 +193,8 @@ class MissionRuntime:
             self.read()
         p = self.packet
         if not p or not frame or now-p['simulation_time_s']>1.25 or not math.isfinite(height):
+            if self.traffic:
+                self.traffic.reset()
             if self.navigation:
                 self.navigation.cancel()
             return (*self.gate.motion.stop(),None)
@@ -184,6 +203,8 @@ class MissionRuntime:
         self.mapper.predict(now,frame.odom_pose)
         pending = bool(p['recovery_pending'])
         if p['recovery_epoch'] != self.recovery_epoch:
+            if self.traffic:
+                self.traffic.reset()
             self.pose_lost = not self.mapper.restore_estimate(p['recovery_checkpoint_s'],frame.odom_pose)
             if self.navigation and not self.pose_lost:
                 self.navigation.restore(p['recovery_checkpoint_s'])
@@ -237,11 +258,22 @@ class MissionRuntime:
                     scan[index] = reading
         scans = (*axial,*(s.getRangeImage() for s in self.sides))
         changed = False
+        camera_sample = None
         if not pending and not self.pose_lost and any(math.isfinite(r) for scan in scans for r in scan):
-            changed = self.mapper.observe(now,scans)
+            dynamic_indices = None
+            if self.dynamic_mapping and active and now-self.mapper.last_scan>=.42:
+                camera_sample = self.risks.camera_sample(now,frame,scans[0])
+                if camera_sample is not None:
+                    dynamic_indices = camera_sample[1]
+            changed = self.mapper.observe(now,scans,dynamic_indices=dynamic_indices)
+            if changed and self.dynamic_mapping and active:
+                grid = self.mapper.grid
+                summary = (grid.dynamic_scan_summary if grid.dynamic_time==now else (0,0,0,0,0))
+                with self.dynamic_log.open('a',newline='',encoding='utf-8') as stream:
+                    csv.writer(stream).writerow((round(now,3),len(dynamic_indices or ()),*summary))
         if changed and active:
             self.risks.observe(now,self.mapper,frame,self.mission.job['id'] if self.mission.job else None,
-                               front_ranges=scans[0])
+                               front_ranges=scans[0],camera_sample=camera_sample)
         reports = tuple(site['id'] for site in p['reported_spills'])
         if reports != self.last_spills:
             # Recheck the next segment on the updated grid. A report on the
@@ -251,12 +283,14 @@ class MissionRuntime:
         if active and self.mapper.frames and now>=self.next_grid:
             # The static clearance experiment compares length at a fixed minimum
             # clearance. Other worlds also price anticipated traffic and blockage.
-            self.survey = SurveyGrid(self.mapper.grid,p['reported_spills'],None if self.geometry_trial else self.risks)
+            self.survey = SurveyGrid(self.mapper.grid,p['reported_spills'],None if self.geometry_trial else self.risks,traffic=self.traffic)
             self.next_grid = now+.70
         cargo = next((j for j in p['output_pallets'] if j['id']==p['carried_order']),None)
         load = cargo['profile'] if cargo else 'empty'
         confirmed = self.mission.speed_profile(cargo) if self.mission.mode!='full' else load
         old_phase = self.mission.phase
+        if self.traffic:
+            self.traffic.begin(now,old_phase,self.mission.job['id'] if self.mission.job else '')
         geometry_ready = not self.navigation or self.navigation.footprint_ready(cargo,self.mission.mode,now)
         stop = pending or self.pose_lost or (active and (not self.survey or not ros_ready
                                              or not geometry_ready or now-self.mapper.last_scan>1.4))
@@ -293,19 +327,24 @@ class MissionRuntime:
                 self.mission.detail = 'Waiting for SLAM localisation'
             elif active and not geometry_ready:
                 self.mission.detail = 'Waiting for costmap footprints'
-        if active and self.unsafe(req,frame,scans,cargo,now):
+        self.traffic_person_stop = False
+        local_stop = active and self.unsafe(req,frame,scans,cargo,now)
+        if local_stop:
             req.stop = True
             if self.blocked_since is None:
                 self.blocked_since = now
                 print(f'[AMR {now:.1f}s] Local stop: {self.obstacle}',flush=True)
             elif now-self.blocked_since>2. and self.mission.path:
+                previous_exclusions = tuple(self.mission.traffic_avoid)
                 self.mission.remember_blockage(self.mapper.pose,self.mission.path[0],
                                                self.mission.geometry(cargo),now,self.survey)
                 self.risks.event('PATH_BLOCKED',self.mission.path[0])
                 self.mission.invalidate()
                 self.mission.retry_at = now+.6
                 self.risks.event('REROUTE',self.mapper.pose[:2])
-            if now-self.blocked_since>25.:
+                if self.traffic and tuple(self.mission.traffic_avoid) != previous_exclusions:
+                    self.blocked_since = None  # a new constrained planning attempt
+            if self.blocked_since is not None and now-self.blocked_since>25.:
                 req = self.mission.fail('Local clearance remained blocked',now)
             else:
                 self.mission.detail = 'Waiting for local clearance: '+self.obstacle
@@ -316,6 +355,17 @@ class MissionRuntime:
         v,w = self.gate.update(req.v,req.w,self.dt,confirmed_load=confirmed,stationary=still,
                                lift_moving=moving,safety_stop=req.stop)
         job = self.mission.job
+        if self.traffic:
+            person_near = bool(self.risks and now < self.risks.person_until)
+            self.traffic.observe(now,self.mapper.pose[:2],phase=self.mission.phase,
+                order=job['id'] if job else '',
+                eligible=(active and not stop and not moving and old_phase==self.mission.phase
+                          and self.gate.active_load==confirmed),
+                perception_fresh=bool(self.risks and self.risks.detector is not None
+                                      and 0 <= now-self.risks.traffic_sample_time <= 1.5),
+                person_stop=self.traffic_person_stop,person_near=person_near,
+                other_stop=local_stop and not self.traffic_person_stop,
+                actual_v=frame.velocity[0],actual_w=frame.velocity[1])
         if now>=self.next_send or self.mission.phase != self.last_phase:
             detail = ('Recovering from standstill' if p['recovery_pending']=='stuck_reset' else
                       'Spill reported; recovering' if pending else self.mission.detail)
