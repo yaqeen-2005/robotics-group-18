@@ -43,19 +43,26 @@ class OccupancyMapper:
             raise ValueError("invalid LiDAR resolution or field of view")
         self.bearings = [fov * (0.5 - (i + 0.5) / count) for i in range(count)]
         self.evidence = defaultdict(int)
+        # Only explicitly classified hits enter this separate layer.
+        self.dynamic_cells = {}
+        self.dynamic_time = -math.inf
+        self.dynamic_ttl_s = 2.0
+        self.dynamic_scan_summary = (0, 0, 0, 0, 0)
 
     def cell(self, x, y):
         return math.floor(x / self.resolution), math.floor(y / self.resolution)
 
-    def update(self, pose, ranges, *, clear_to_max=False, undo=None):
+    def update(self, pose, ranges, *, clear_to_max=False, undo=None,
+               dynamic_indices=(), dynamic_hits=None):
         if len(ranges) != len(self.bearings):
             raise ValueError("scan length differs from horizontal resolution")
         x, y, yaw = pose
         c, s = math.cos(yaw), math.sin(yaw)
         sx = x + c * self.offset_x - s * self.offset_y
         sy = y + s * self.offset_x + c * self.offset_y
-        free, occupied = set(), set()
-        for angle, distance in zip(self.bearings, ranges):
+        free, occupied, static_hits, moving_hits = set(), set(), set(), set()
+        dynamic_indices = set(dynamic_indices)
+        for index, (angle, distance) in enumerate(zip(self.bearings, ranges)):
             hit = distance is not None and self.min_range <= distance < self.max_range
             if not hit and not (clear_to_max and distance is not None and distance >= self.max_range):
                 continue
@@ -68,25 +75,64 @@ class OccupancyMapper:
             free.update(ray_cells(start, end))
             if hit:
                 occupied.add(end)
+                if index in dynamic_indices:
+                    moving_hits.add(end)
+                else:
+                    static_hits.add(end)
+        if dynamic_hits is not None:
+            dynamic_hits.update(moving_hits)
         for cell in free - occupied:
             if undo is not None and self.evidence.get(cell) != -8:
                 undo.setdefault(cell, self.evidence.get(cell))
             self.evidence[cell] = max(-8, self.evidence[cell] - 1)
-        for cell in occupied:
+        # A dynamic endpoint still occludes its ray. Never carve free space
+        # behind it, or remove any existing positive static evidence.
+        for cell in static_hits:
             if undo is not None and self.evidence.get(cell) != 8:
                 undo.setdefault(cell, self.evidence.get(cell))
             self.evidence[cell] = min(8, self.evidence[cell] + 3)
         return free - occupied, occupied
 
+    def update_dynamic_layer(self, now, free, occupied, moving):
+        """Fresh free rays clear dynamic cells; contradictory hits take priority."""
+        self.dynamic_time = now
+        cleared = self.dynamic_cells.keys() & (set(free) - set(occupied))
+        for cell in cleared:
+            self.dynamic_cells.pop(cell, None)
+        for cell in moving:
+            self.dynamic_cells[cell] = now
+        active = sum(now-t <= self.dynamic_ttl_s for t in self.dynamic_cells.values())
+        self.dynamic_scan_summary = (len(moving), len(cleared), active,
+            len(self.dynamic_cells)-active,
+            sum(self.evidence.get(c,0)>0 for c in self.dynamic_cells))
+
+    def planning_evidence(self, now=None):
+        """Conservative combined view, without changing the static map.
+
+        After timeout a dynamic-only cell becomes unknown until observed clear,
+        not free. Existing static walls always remain occupied.
+        """
+        if not self.dynamic_cells:
+            return self.evidence
+        now = self.dynamic_time if now is None else now
+        result = dict(self.evidence)
+        for cell, seen in self.dynamic_cells.items():
+            if now - seen <= self.dynamic_ttl_s:
+                result[cell] = max(1, result.get(cell, 0))
+            else:
+                result[cell] = max(0, result.get(cell, 0))
+        return result
+
     def snapshot(self, timed_pose, frame="startup_odometry"):
-        if not self.evidence:
+        evidence = self.planning_evidence(timed_pose[0])
+        if not evidence:
             raise ValueError("no valid LiDAR returns to map")
-        xs, ys = zip(*self.evidence)
+        xs, ys = zip(*evidence)
         px, py = self.cell(*timed_pose[1:3])
         x0, y0 = min(min(xs), px), min(min(ys), py)
         width, height = max(max(xs), px) - x0 + 1, max(max(ys), py) - y0 + 1
         grid = [[-1] * width for _ in range(height)]
-        for (x, y), score in self.evidence.items():
+        for (x, y), score in evidence.items():
             grid[y - y0][x - x0] = 100 if score > 0 else 0 if score < 0 else -1
         timestamp, x, y, yaw = timed_pose
         return {
@@ -98,6 +144,16 @@ class OccupancyMapper:
             "time_s": timestamp,
             "pose": {"x_m": x, "y_m": y, "yaw_rad": yaw},
             "grid": grid,
+            **({"dynamic_obstacles": {
+                "cell_coordinates": "absolute_grid_indices",
+                "ttl_s": self.dynamic_ttl_s,
+                "active": [list(c) for c,t in sorted(self.dynamic_cells.items())
+                           if timestamp-t <= self.dynamic_ttl_s],
+                "unconfirmed_clear": [list(c) for c,t in sorted(self.dynamic_cells.items())
+                                      if timestamp-t > self.dynamic_ttl_s],
+                "static_positive": [list(c) for c in sorted(self.dynamic_cells)
+                                    if self.evidence.get(c,0)>0],
+            }} if self.dynamic_time != -math.inf else {}),
         }
 
 
