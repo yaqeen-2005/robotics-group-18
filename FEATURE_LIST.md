@@ -4,6 +4,13 @@ This file records the features implemented by each group member. It can be used 
 
 ## Peifeng Xu:
 
+- Added a Webots workflow for recording wheel encoder and LiDAR data. Published a wheel-odometry baseline in the warehouse coordinate frame and compared its pose estimates with simulator ground truth. The encoder-only P03-to-D01 trial had a position RMSE of 4.92 m.
+- Developed a live occupancy mapper that combines wheel-odometry prediction with local LiDAR scan-to-grid matching. The mapper updated the occupancy grid as the robot moved and exported the surveyed map and estimated pose in the warehouse coordinate frame.
+- Evaluated localisation and map usability on the observed P03-to-D01 corridor. The live mapping trial had a position RMSE of 0.201 m across 630 scans. A check on the observed free space found a route between the station approaches using a 0.825 m planning clearance radius. See the [mapping validation results](webots/docs/validation/P03-D01/validation.json).
+- Implemented frontier detection to identify free cells next to unknown space as candidate exploration targets. Added unit tests for map boundaries, four-neighbour connectivity and invalid inputs.
+- Validated camera-guided alignment at pickup point P03 and drop-off point D01 from three initial lateral offsets. The maximum final position error across the six docking attempts was 2.36 cm. See the [docking trial results](webots/docs/validation/P03-D01/validation.csv).
+- Ran 20 trials each in the team's `demo_spill`, `compact_evaluation`, `demo_gate` and `demo_traffic` scenarios using the existing observer. Across the 80 trials, 71 passed the observer checks and 169 of 184 planned deliveries were completed. Verified the gate-closure detour in all 20 gate trials, reproduced a pallet contact in `compact_evaluation` using the same seed, and documented forklift-related contacts, docking alignment timeouts and a spill-recovery timeout in `demo_traffic`.
+
 ## Sirui Meng:
 
 ## Thomas Morris:
