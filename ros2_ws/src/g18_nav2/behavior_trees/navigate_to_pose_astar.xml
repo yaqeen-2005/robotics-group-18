@@ -1,5 +1,11 @@
-<!-- Default Nav2 navigate_to_pose_w_replanning_and_recovery tree (Jazzy); the only change is
-     ComputePathToPose calling astar_planner (Yi's A*) through server_name. -->
+<!-- Default Nav2 navigate_to_pose_w_replanning_and_recovery tree (Jazzy) with two changes:
+     ComputePathToPose calls astar_planner (Yi's A*) through server_name, and the recovery
+     round robin uses the footprint-aware escape server instead of Spin and BackUp
+     (g18_nav2/escape.py: with a long pallet a spin sweeps 1.1 m, and BackUp never moved
+     because the velocity smoother clamped reverse to 0). Escape runs before the costmaps are
+     cleared, while the local costmap still remembers what is behind the robot.
+     server_timeout: the Python server can take a few hundred ms to accept a goal; with
+     the 20 ms default the tree gave up while escape was still driving. -->
 
 <!--
   This Behavior Tree replans the global path periodically at 1 Hz and it also has
@@ -37,13 +43,13 @@
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <RoundRobin name="RecoveryActions">
+            <BackUp name="Escape" server_name="escape" server_timeout="2000" backup_dist="0.30" backup_speed="0.10" error_code_id="{backup_code_id}"/>
             <Sequence name="ClearingActions">
               <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
-            <Wait wait_duration="5.0"/>
-            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+            <BackUp name="EscapeAgain" server_name="escape" server_timeout="2000" backup_dist="0.30" backup_speed="0.10" error_code_id="{backup_code_id}"/>
+            <Wait wait_duration="3.0"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>

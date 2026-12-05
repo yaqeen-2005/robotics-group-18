@@ -28,6 +28,39 @@ This file records the features implemented by each group member. It can be used 
 
 ## Sirui Meng:
 
+### 1. ROS 2 bridge and Nav2 navigation stack
+
+- Built the Webots-to-ROS 2 bridge (`robot_bringup`): differential-drive control with a calibrated wheel track (the castors scrub in turns, so the effective track is 1.115 × the physical 0.82 m, measured against ground truth), a LiDAR scan fix for SLAM Toolbox, and lift and warehouse-status topics.
+- Built the SLAM Toolbox + Nav2 stack (`g18_nav2`): a collision monitor that slows the robot 1.2 m before an obstacle and stops it in a speed-dependent zone, and a keep-out mask that makes reported spills impassable.
+- Added a cargo-aware Nav2 footprint: `cargo_manager` resizes the costmap footprint to the pallet on board and sets a speed limit per load, so a wide pallet is routed through the 2.65 m BULK door instead of the 1.65 m SHORT door.
+
+### 2. A* planning for oversized pallets
+
+- Ran Yi's A* inside Nav2 as a planner server (`planner:=astar`) without changing Yi's code, and made its clearance checks fit large pallets.
+- Added half a grid cell to every clearance check, because distances between 0.2 m cell centres can overstate a gap by 0.1 m: 0 of 105 plans then sent the wide pallet to the 1.95 m CART door.
+- Allowed for heading error at doorways (an 8° error swings a 1.8 m pallet's corners out by 0.13 m), and kept shortcut corners to cells where a long pallet has room to turn. A long pallet then reached the far side of the warehouse in 3 of 3 trials (previously 0 of 3).
+
+### 3. Recovery for a wedged robot or pallet
+
+- Wrote `escape`, a Nav2 recovery that replaces Spin and BackUp. It simulates about 30 short motions on both costmaps with the current footprint and drives the one that frees the robot without touching anything new; it reverses at most 0.3 m and treats unmapped space behind the robot as blocked. With the pallet wedged against a wall, recoveries fell from 4 to 1 and the time from 79 s to 35 s. 6 unit tests.
+
+### 4. Perception integration and SLAM accuracy
+
+- Compared Yaqeen's and Peifeng's odometry and LiDAR pipelines on the same 84 m drive against ground truth. Switching the live mapper to Yaqeen's calibrated odometry cut the odometry-only error from 9.6 m to 0.15 m.
+- Found that the SLAM map was rotated by about 1.7° (a constant heading error, with position error growing with distance) and traced it to a setting that over-trusted the 180° LiDAR. Restoring the defaults cut the position error near x = 18 m from 1.38 m to 0.17 m.
+
+### 5. Pedestrian prediction and avoidance (Nav2)
+
+- Added a `people_tracker` node: person-sized, foreground LiDAR clusters within 8 m, a constant-velocity Kalman tracker per person, and a 3 s prediction with growing uncertainty. Only people who have walked are marked, so rack legs and pallet corners are ignored.
+- Draws the prediction into both costmaps as a second keep-out mask: where a person will be within 0.5 s is lethal and the cost fades out to 3 s, so the planner routes around a person's walk. Turn it off with `people:=false`.
+- Tuned it against Webots ground truth on recorded scans: false moving-person reports fell from 85 % to 3 % on a route not used for tuning. With the feature on vs off over 3 seeds, the robot reached 7/12 vs 4/12 goals and the worst clearance to a worker was 0.50 m vs 0.27 m; too few runs to claim a safety gain. See [PEOPLE_AVOIDANCE.md](ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md). 21 unit tests.
+
+### 6. Integration and demonstration testing
+
+- Merged the team's SLAM, frontier, LiDAR, odometry, A* and adaptive-traffic branches into one runnable stack, and wrote an integration test that runs frontier detection, A*, Nav2 and LiDAR together (5 of 5 exploration rounds succeeded; mapped area grew from 6 to 197 m²).
+- Fixed a Nav2 bring-up failure after the latest main merge: a namespace from Nav2's RViz launch leaked into the navigation launch, so the controller loaded the wrong plugin.
+- Ran 18 scored trials of `demo_clearance` and `demo_spill` with Thomas's observer: spill recovery passed 5 of 5, and all 30 clearance pallets were delivered with zero contacts. Traced standard-sized pallets avoiding the 2.16 m opening to about 0.10 m of real slack, less than one 0.16 m map cell (0.960 m measured vs 0.984 m required on one final map).
+
 ## Thomas Morris:
 - Built a 48 m by 36 m version of Meridian for shorter integrated demonstrations. It uses the production robot and dispatch controller with three pickup lanes, three receiving docks, pedestrians, two stock forklifts, spills and timed shutters.
 - Designed five dedicated Webots worlds to isolate cargo clearance, dynamic traffic avoidance, cargo-dependent handling, rerouting after gate closure and loaded spill recovery. Staged all five pallet profiles in a fixed order for the clearance, traffic and handling experiments. In the gate experiment, the second pickup closes the shortcut so both deliveries can be compared using the same load, pickup and destination.

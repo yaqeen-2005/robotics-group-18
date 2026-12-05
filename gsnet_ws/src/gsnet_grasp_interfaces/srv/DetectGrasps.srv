@@ -1,0 +1,6 @@
+# Run grasp detection on the most recent synchronized RGB-D frame.
+int32 max_grasps   # <= 0 means use the node's max_grasps parameter
+---
+bool success
+string message
+Grasp[] grasps     # sorted by score, best first, expressed in the node's target_frame

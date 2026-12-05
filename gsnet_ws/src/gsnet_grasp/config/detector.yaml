@@ -1,0 +1,26 @@
+# '/**' (not 'grasp_detector:') so launch-file overrides, which launch writes as '/**',
+# win by order instead of losing to a node-specific key (rcl precedence).
+/**:
+  ros__parameters:
+    # realsense2_camera (Jazzy) with align_depth.enable:=true
+    depth_topic: /camera/camera/aligned_depth_to_color/image_raw
+    camera_info_topic: /camera/camera/aligned_depth_to_color/camera_info
+    backend: remote              # remote = gsnet_server.py, mock = fake grasps
+    server_host: 127.0.0.1
+    server_port: 50051
+    server_timeout: 30.0
+    num_point: 15000
+    roi: [-1, -1, -1, -1]        # u_min v_min u_max v_max (pixels); -1 = whole image
+    mask_image: ""
+    z_min: 0.1
+    z_max: 1.2
+    max_grasps: 10
+    collision_thresh: 0.01
+    voxel_size_cd: 0.01
+    approach_offset: 0.0         # tune for your TCP: + moves deeper along approach
+    max_width: 0.0               # gripper max opening [m]; 0 = keep all (Panda 0.08, 2F-85 0.085)
+    target_frame: base_link      # frame MoveIt plans in
+    workspace_min: [-1.0e9, -1.0e9, -1.0e9]
+    workspace_max: [1.0e9, 1.0e9, 1.0e9]
+    max_frame_age: 2.0
+    continuous_rate: 0.0

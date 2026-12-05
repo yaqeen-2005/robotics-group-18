@@ -5,6 +5,7 @@ Start the simulator first (robot_bringup webots_bridge.launch.py), then:
     ros2 launch g18_nav2 nav2.launch.py              # SLAM + Nav2 (+ RViz)
     ros2 launch g18_nav2 nav2.launch.py rviz:=false
     ros2 launch g18_nav2 nav2.launch.py planner:=astar   # plan with Yi's A* instead of Smac
+    ros2 launch g18_nav2 nav2.launch.py people:=false    # no pedestrian prediction
 
 The map frame starts at the robot's pose when SLAM starts (its parking bay).
 """
@@ -18,6 +19,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EqualsSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
 
 
@@ -70,10 +72,14 @@ def generate_launch_description():
                 source_file=params, root_key='', convert_types=True,
                 param_rewrites={'default_nav_to_pose_bt_xml':
                                 os.path.join(pkg, 'behavior_trees', 'navigate_to_pose_astar.xml')})
+        # namespace must be explicit: nav2_bringup's rviz_launch.py declares
+        # namespace:=navigation, which leaks into this (event-started) include
+        # and nests every parameter under "navigation:" - controller_server then
+        # falls back to DWB and fails with "No critics defined for FollowPath".
         return [IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'navigation_launch.py')),
             launch_arguments={'use_sim_time': 'true', 'params_file': params_file,
-                              'autostart': 'true'}.items())]
+                              'autostart': 'true', 'namespace': ''}.items())]
 
     # The costmaps' KeepoutFilter waits for a mask; without this node they never
     # become current and no path is planned. It publishes an empty mask at start.
@@ -83,6 +89,21 @@ def generate_launch_description():
     astar = Node(package='g18_nav2', executable='astar_planner', output='screen',
                  condition=IfCondition(EqualsSubstitution(LaunchConfiguration('planner'), 'astar')),
                  parameters=[{'use_sim_time': True}])
+
+    # Footprint-aware recovery for wedged robots / long pallets; the A* behaviour
+    # tree calls it as <BackUp server_name="escape"/>.
+    escape = Node(package='g18_nav2', executable='escape', output='screen',
+                  condition=IfCondition(EqualsSubstitution(LaunchConfiguration('planner'), 'astar')),
+                  parameters=[{'use_sim_time': True}])
+
+    # Tracks walking people on /scan and publishes where they are about to be as a
+    # second keepout mask (PEOPLE_AVOIDANCE.md). Like spill_keepout, the costmaps
+    # wait for its first mask, so it always runs; people:=false makes it publish
+    # an empty mask only.
+    people = Node(package='g18_nav2', executable='people_tracker', output='screen',
+                  parameters=[{'use_sim_time': True,
+                               'enabled': ParameterValue(LaunchConfiguration('people'),
+                                                         value_type=bool)}])
 
     rviz = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'rviz_launch.py')),
@@ -97,6 +118,8 @@ def generate_launch_description():
         DeclareLaunchArgument('slam', default_value='true', description='Start slam_toolbox'),
         DeclareLaunchArgument('delivery', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('people', default_value='true',
+                              description='Predict walking people and keep Nav2 out of their path'),
         DeclareLaunchArgument('planner', default_value='smac', choices=['smac', 'astar'],
                               description="Global planner: Smac Hybrid-A* or Yi's A*"),
         slam_launch,
@@ -106,5 +129,7 @@ def generate_launch_description():
         first_map,
         spill_keepout,
         astar,
+        escape,
+        people,
         rviz,
     ])
