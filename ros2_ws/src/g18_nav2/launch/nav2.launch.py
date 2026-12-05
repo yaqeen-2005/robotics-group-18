@@ -97,7 +97,7 @@ def generate_launch_description():
                   parameters=[{'use_sim_time': True}])
 
     # Tracks walking people on /scan and publishes where they are about to be as a
-    # second keepout mask (PEOPLE_AVOIDANCE.md). Like spill_keepout, the costmaps
+    # second keepout mask (docs/system/ros2-and-nav2.md). Like spill_keepout, the costmaps
     # wait for its first mask, so it always runs; people:=false makes it publish
     # an empty mask only.
     people = Node(package='g18_nav2', executable='people_tracker', output='screen',

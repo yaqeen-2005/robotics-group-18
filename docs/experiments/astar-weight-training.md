@@ -1,6 +1,28 @@
-# Training A* weights
+# A* weight training
 
-## Current data
+## Generate map templates
+
+Start the Python module commands in `ros2_ws/src/navigation`.
+
+Generate all reproducible map templates:
+
+```bash
+python -m ml.generate_maps
+```
+
+Generate only the larger 40 x 30 busy factory map:
+
+```bash
+python -m ml.generate_maps --template training_factory_busy --seed 18
+```
+
+Each map contains `map.txt`, `attributes.txt`, and `metadata.json`. The four attributes are confidence, historical blockage probability, human presence probability, and other-robot encounter probability.
+
+The prepared training archive and editable profiles are described in [Fit and assess weights](#fit-and-assess-weights). The current profiles are deliberately selected by the caller; automatic profile selection after a run is future work.
+
+## Fit and assess weights
+
+### Current data
 
 `training_data/factory_busy_v1.zip` is a reproducible compressed dataset for one 40 x 30 busy warehouse with storage aisles, synthetic human traffic, synthetic robot traffic, confidence values, and 5,000 reachable start/goal tasks.
 
@@ -18,7 +40,7 @@ Rebuild it with:
 python -m ml.prepare_training_data --tasks 5000 --seed 18
 ```
 
-## Train profiles
+### Train profiles
 
 The trainer uses only the Python standard library. It samples candidate A* weights, plans routes on the archived tasks, measures route distance, blockage, human exposure, uncertainty, other-robot exposure, and turns, then keeps the lowest-scoring candidate for each objective.
 
@@ -53,7 +75,7 @@ python -m astar.run tests/maps/demo_map.txt \
   --no-visual
 ```
 
-## Limitations and future work
+### Limitations and future work
 
 These profiles are trained on synthetic data and are starting values, not final experimental results. After integrated robot trials, replace or extend `tasks.jsonl` with measured delivery time, collision, waiting, rerouting, and human-distance outcomes, then run the trainer again.
 

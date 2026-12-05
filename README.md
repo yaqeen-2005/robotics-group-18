@@ -1,82 +1,31 @@
-# Cargo Aware Autonomous Pallet Transport Robot
+# Cargo-aware autonomous pallet transport robot
 
-See the [feature-to-world table and observer guide](webots/DEMONSTRATIONS.md) for the mini warehouse, the five staged demonstrations and their evaluation commands.
+Group 18 · Peifeng Xu, Sirui Meng, Thomas Morris, Yaqeen Bharoochi and Yi Gu
 
-Group 18: Peifeng Xu, Sirui Meng, Thomas Morris, Yaqeen Bharoochi, Yi Gu.
+A differential-drive robot learns the layout of a simulated warehouse from wheel encoders and LiDAR, collects a pallet, delivers it to a receiving stand and returns to parking. Picking up a wide or long pallet changes which passages the robot can use. Heavy and fragile loads reduce its speed, acceleration and turning limits.
 
-The active simulation is now **Webots R2025a with a native Python controller**.
-ROS 2 is not needed to open the warehouse or manually drive and lift.
+## Run a delivery
 
-Open [`webots/worlds/warehouse.wbt`](webots/worlds/warehouse.wbt) in Webots.
-Read the [setup and manual acceptance checklist](webots/README.md) first.
+1. Install Webots R2025a. From the repository root, install the Python dependencies for the interpreter used by Webots with `python -m pip install -r webots/requirements.txt`.
+2. Open the [compact training warehouse](webots/worlds/compact_evaluation.wbt) for a first run or [Meridian](webots/worlds/final_warehouse.wbt) for the full 96 × 64 m warehouse.
+3. Press **Play**, click the 3D view and press **B**. Watch the order board, onboard map, pickup, receipt and return to parking. For station discovery followed by operator dispatch, use the [operator guide](docs/guides/running-the-robot.md).
 
-For the final project environment, open [Meridian distribution hall](webots/worlds/final_warehouse.wbt).
-The [final-world operator guide](webots/FINAL_WAREHOUSE.md) includes a floor plan, pickup instructions, team interfaces and the validated delivery run.
+## Repository layout
 
-For team feature integration, open
-[`webots/worlds/integration_test.wbt`](webots/worlds/integration_test.wbt).
-This larger test warehouse adds varied cargo, moving people/forklift, spill
-reporting, controlled blockages and a pallet output bay. See the
-[integration run guide and interfaces](webots/INTEGRATION_TEST.md).
+| Directory | Purpose |
+|---|---|
+| [webots](webots/) | Active simulator. Worlds, robot and pallet models, warehouse supervisor, native controllers and trial tools. |
+| [ros2_ws](ros2_ws/src/) | Navigation and perception modules, Webots bridge and optional ROS 2 Jazzy/Nav2 stack. Also contains the earlier Gazebo packages. |
+| [gsnet_ws](gsnet_ws/) | Independent ROS 2 and MoveIt 2 grasping experiment with a simulated arm. Warehouse deliveries use the pallet robot’s physical lift. |
+| [docs](docs/) | Operating guides, system descriptions, evaluation evidence, project history and the [technical report](docs/Group_18_Technical_Report.pdf). |
 
-Arm grasping (GSNet 6-DoF grasp detection + MoveIt 2) lives in its own colcon
-workspace, [`gsnet_ws/`](gsnet_ws/README.md), separate from the Nav2 workspace
-in `ros2_ws/`.
+## Documentation
 
-## Current implementation
-
-- Compact warehouse with a narrow shortcut, wide alternative, shelves and stands.
-- Custom differential-drive robot with physical wheels, low-friction supports,
-  a motorised platform, collision geometry and mass.
-- Reusable normal/wide pallet models and a front LiDAR device.
-- Keyboard driving and lift control, with a stationary check before lift commands.
-
-In the final warehouse, press **Play** and click **Start autonomous mode**. The robot builds its map while working, selects a ready pallet, docks, adjusts clearance and motion to its load, delivers and returns to parking. See the final-world guide for dependencies, controls and reproducible trials.
-
-## Repository layout and ownership
-
-- `webots/`: final warehouse, physical pallets, facility supervisor and onboard delivery controller.
-- `ros2_ws/src/navigation/`: Yi's A* planner, unknown-map exploration,
-  door/person risk handling, event store, training artifacts and mock delivery
-  demonstrations. The final controller uses these modules on its live observations.
-- `ros2_ws/src/camera/`: Yi's pretrained YOLO person detector. The Webots
-  person-camera probe and realistic worker assets are under `webots/`.
-- `ros2_ws/src/robot_bringup/` and `ros2_ws/src/g18_nav2/`: Webots bridge, SLAM Toolbox, Nav2 and final mission launch.
-- `ros2_ws/src/robot_description/` and `warehouse_simulation/`: legacy Gazebo prototype.
-- `docs/archive/README-gazebo.md`: previous project README, preserved verbatim.
-
-Thomas owns the physical robot, lift and load geometry. Xu owns warehouse exploration and tasks.
-Sirui owns integration and cargo-aware planning. The final mission combines Yi's navigation and
-camera components with Yaqeen's LiDAR sensing, wheel odometry, SLAM sensor interface and
-cargo-aware motion control, including automatic cargo profile switching.
-
-The project objective remains mapping an initially unknown warehouse, completing
-pallet deliveries and adapting clearance and motion to cargo. Reused and AI-assisted work must be recorded in
-contribution/report declarations.
-
-## Pedestrian prediction and avoidance (Nav2)
-
-The Nav2 stack (`ros2 launch g18_nav2 nav2.launch.py`) now tracks walking people with
-the LiDAR, predicts where each will be over the next 3 s, and keeps the planner out of
-that path. Turn it off with `people:=false`. Details, design decisions and evaluation:
-[`ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md`](ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md).
-
-Changes (all in `ros2_ws/src/g18_nav2/`):
-
-- New `people_tracker` node: person-sized, foreground LiDAR clusters within 8 m;
-  a constant-velocity Kalman tracker; only people who have walked are marked.
-- New `/people/mask` keep-out mask, drawn by a second `KeepoutFilter`
-  (`people_filter`) on both costmaps. Where a person will be within 0.5 s is lethal,
-  and the cost fades out to 3 s.
-- `nav2.launch.py`: starts the node (`people:=true|false`). It also now passes
-  `namespace:=''` to Nav2, fixing a bring-up failure ("No critics defined for
-  FollowPath") that appeared after the latest main merge with RViz enabled.
-- Tools to record scans and score the tracker against Webots ground truth
-  (`tools/record_people_scans.py`, `tools/people_replay.py`) and 21 unit tests.
-
-Measured against ground truth in `final_warehouse.wbt`: on a route not used for
-tuning, 3 % of reported moving people were false (85 % before tuning). With the feature
-on vs off over 3 seeds, the robot reached 7/12 vs 4/12 goals, with a worst clearance to a
-worker of 0.50 m vs 0.27 m. That sample is too small to claim a safety gain.
-Nav2 path only: the native mission controller used by the demonstration worlds does not
-use it.
+| Task | Read |
+|---|---|
+| Operate the robot or select a scenario | [Manual and autonomous operation](docs/guides/running-the-robot.md) · [Worlds and demonstrations](docs/guides/worlds-and-demonstrations.md) |
+| Understand the native system | [Robot, loads and warehouse](docs/system/robot-and-warehouse.md) · [Perception and mapping](docs/system/perception-and-mapping.md) · [Navigation and dispatch](docs/system/navigation-and-dispatch.md) |
+| Launch ROS navigation or inspect pedestrian prediction | [ROS 2 bridge and Nav2](docs/system/ros2-and-nav2.md) |
+| Reproduce or interpret the results | [Experiment protocol](docs/evaluation/experiment-protocol.md) · [Validation results](docs/evaluation/validation-results.md) |
+| Reproduce a standalone experiment | [A* weight training](docs/experiments/astar-weight-training.md) · [GSNet grasping](docs/experiments/gsnet-grasping.md) |
+| Trace authorship and project evolution | [Team contributions](docs/project/team-contributions.md) · [Original Gazebo proposal and prototype](docs/archive/gazebo-prototype.md) |

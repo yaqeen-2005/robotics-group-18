@@ -4,7 +4,7 @@
     ros2 run g18_nav2 go_to -20 -12 --warehouse   # x y in warehouse coordinates
 
 Warehouse coordinates are the facility's ENU frame used in /warehouse/status
-and FINAL_WAREHOUSE.md. They are converted with the robot's known start pose
+and docs/system/robot-and-warehouse.md. They are converted with the robot's known start pose
 (parking bay, x=-38, y=-3.3, facing south); override with --start X Y YAW_DEG.
 """
 import argparse

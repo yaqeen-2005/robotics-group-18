@@ -1,4 +1,37 @@
-# Navigation prototype
+# Navigation and dispatch
+
+## First delivery
+
+During dispatch, a ready order that has waited through three completed deliveries
+takes precedence. Otherwise the robot prioritises a destination whose dock
+approach is still unmapped, then compares estimated pickup and delivery time
+within that group. This is intended to accelerate learning of the warehouse.
+Once the available destinations have mapped approaches, ETA decides again.
+
+The north-up onboard map below the order display refreshes every two simulation
+seconds during autonomy. Blank space is unknown, dots are observed free space,
+hashes mark observed obstacles and `@` marks the estimated robot position.
+Nearby cells are combined as the map grows. The display uses the robot's
+observations and estimate. The hall viewpoint is the operator's camera. The
+robot's under-deck docking camera reads station markers and its forward camera
+supplies person detection.
+
+After a blocked approach the planner briefly avoids that section, tries an
+observed detour and, when exploration is needed, samples nearby competitive
+frontiers with a bias towards the previous direction of travel. A stationary
+autonomous robot with a wet wheel can also request spill recovery after three
+simulation seconds. Recovery waits for a stopped drive and a clear matching dry
+checkpoint, and restores the recorded poses of the robot and its carried pallet.
+
+## Live mission
+
+The [delivery state machine](../../webots/controllers/pallet_robot/delivery.py) selects an order, travels empty to pickup, aligns to the stand, lifts, delivers, confirms receipt and returns to parking. It changes the envelope and motion profile before loaded travel. In a spill the facility restores the robot and pallet together to a dry checkpoint. Reported spill rectangles enter the planning mask.
+
+By default the delay learner runs in `demo_adaptive_traffic`. Set `G18_ADAPTIVE_TRAFFIC=0` or `1` before starting a simulation for controlled comparisons. The static clearance demo enforces its geometry-only planning objective. The native [traffic module](../../webots/controllers/pallet_robot/live_traffic.py) measures pedestrian-supported waits on 1 m tiles. Interrupted waits supply lower bounds. New visits revise the estimate of delay used for route selection. Nav2’s short-horizon pedestrian tracker is described in the [ROS guide](ros2-and-nav2.md).
+
+## Navigation experiments
+
+Run these prototype commands from `ros2_ws/src/navigation`.
 
 The live perception demo starts with an entirely unknown occupancy grid. A
 mock range sensor reveals only line-of-sight cells and assigns distance-based
@@ -82,7 +115,7 @@ evaluated 16 candidates on 300 of those tasks. Its candidate is saved in
 defaults until a multi-map validation supports replacing them. Synthetic
 validation accuracy does not establish performance on real camera data.
 
-Run the default map with a plot from this directory:
+Run the default map with a plot from `ros2_ws/src/navigation`:
 
 ```bash
 python -m astar.run
@@ -94,7 +127,7 @@ The source is organised into:
 - `exploration`: future exploration of an unknown map
 - `common`: shared map, cell-attribute, and event data for navigation and ML
 
-Run the deterministic dynamic demonstration from this directory:
+Run the deterministic dynamic demonstration from `ros2_ws/src/navigation`:
 
 ```bash
 python -m tests.dynamic_navigation_demo --show --tasks 3 --seed 18
@@ -148,7 +181,7 @@ python tests/show_map.py tests/maps/demo_map.txt tests/maps/demo_attributes.txt
 
 The planner interface is `astar.a_star.plan_path(grid, start, goal)`. Coordinates use `(x, y)` and map cells use `grid[y][x]`.
 
-## Clearance and route state
+### Clearance and route state
 
 Create an inflated test map with a clearance radius measured in grid cells:
 
@@ -168,7 +201,7 @@ A* keeps the arrival direction internally and adds the configurable `turn` weigh
 
 When a person and a door are detected together, each rule votes independently. Any `REROUTE` vote produces one route decision using the union of all active special-obstacle cells (including obstacles whose rule voted `WAIT`). If neither votes to reroute but one votes `WAIT`, the robot waits. The processed occupancy grid also blocks the inflated person footprint.
 
-## Event history
+### Event history
 
 `EventStore` records `CELL_VISITED`, `HUMAN_DETECTED`, `PATH_BLOCKED`, `REROUTE`, `BACKTRACK`, and `ROBOT_ENCOUNTERED` events in SQLite. Every event includes a `robot_id`, `run_id`, `map_id`, timestamp, and position. Optional fields are `task_id` and JSON `details`.
 

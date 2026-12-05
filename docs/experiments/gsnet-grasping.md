@@ -1,4 +1,8 @@
-# GSNet → ROS 2 → MoveIt 2 抓取
+# GSNet grasping
+
+## GSNet → ROS 2 → MoveIt 2 抓取
+
+This independent ROS workspace lives in `gsnet_ws/`. Its mock Panda demo exercises grasp execution. GPU inference needs the external GSNet assets listed below. From the repository root, enter `gsnet_ws` for the build instructions. The setup scripts and the [workspace test runner](../../gsnet_ws/scripts/run_all_tests.sh) live in that workspace. The original build and hardware instructions follow.
 
 > 本目录是 Nav2 项目里独立的 colcon 工作空间，和 `../ros2_ws`（Nav2）分开编译、互不影响。
 
@@ -18,7 +22,7 @@ grasp_executor（MoveIt 2）── ~/pick 服务：预抓取 → 直线接近 �
 推理放在独立进程里，是因为 ROS 2 Jazzy 用 Python 3.12，而 GSNet 依赖的
 MinkowskiEngine / pointnet2 / knn CUDA 扩展对 PyTorch、CUDA、gcc 版本很挑，两个环境互不干扰。
 
-## 包
+### 包
 
 | 包 | 内容 |
 |---|---|
@@ -29,7 +33,7 @@ MinkowskiEngine / pointnet2 / knn CUDA 扩展对 PyTorch、CUDA、gcc 版本很�
 GSNet 原始代码和权重放在 `gsnet_ws/third_party/graspness`（不进 git，从课程资料 `graspness(copy).rar` 解压）。
 代码会自动在上级目录里找 `third_party/graspness`；放在别处时设置环境变量 `GSNET_ROOT`。
 
-## 编译
+### 编译
 
 ```bash
 sudo apt install ros-jazzy-moveit ros-jazzy-moveit-resources-panda-moveit-config
@@ -37,7 +41,7 @@ cd gsnet_ws && source /opt/ros/jazzy/setup.bash   # 在仓库根目录下
 colcon build --symlink-install && source install/setup.bash
 ```
 
-## 1. 先跑通链路（不需要 GPU）
+### 1. 先跑通链路（不需要 GPU）
 
 `backend:=mock` 用"离相机最近的点 + 竖直向下"生成假抓取，**只用来验证 ROS/MoveIt 链路，不是 GSNet**。
 
@@ -46,7 +50,7 @@ ros2 launch gsnet_grasp_executor panda_demo.launch.py backend:=mock        # rvi
 ros2 service call /grasp_executor/pick std_srvs/srv/Trigger
 ```
 
-## 2. 接真正的 GSNet
+### 2. 接真正的 GSNet
 
 终端 1（GSNet 环境，非 ROS 环境）：
 
@@ -60,7 +64,7 @@ python src/gsnet_grasp/server/gsnet_server.py   # 在 gsnet_ws/ 下运行
 ros2 launch gsnet_grasp_executor panda_demo.launch.py backend:=remote
 ```
 
-### 搭 GSNet 环境（已在 WSL2 + RTX 5070 Laptop 上验证）
+#### 搭 GSNet 环境（已在 WSL2 + RTX 5070 Laptop 上验证）
 
 ```bash
 scripts/01_setup_gsnet_env.sh   # Miniforge + conda 环境 gsnet：Python 3.10、CUDA 12.8 nvcc、PyTorch 2.7.1+cu128
@@ -93,7 +97,7 @@ python src/gsnet_grasp/server/example_client.py     # 用 doc/example_data 场�
 
 `pointnet2` 的 `furthest_point_sample` 只有 CUDA 实现，所以 GSNet 必须有 GPU。
 
-## 3. 接真实相机和机械臂
+### 3. 接真实相机和机械臂
 
 ```bash
 sudo apt install ros-jazzy-realsense2-camera
@@ -108,7 +112,7 @@ ros2 launch gsnet_grasp detector.launch.py realsense:=true \
 - `roi` / `z_min` / `z_max` / `mask_image` 限定桌面区域（相当于原代码的 `workspace_mask.png`）；
   `workspace_min/max` 在机器人坐标系里过滤抓取位置。
 
-### 换成 UR5 + Robotiq
+#### 换成 UR5 + Robotiq
 
 执行器参数（`config/panda_executor.yaml` 复制一份改）：
 
@@ -125,18 +129,18 @@ ros2 launch gsnet_grasp detector.launch.py realsense:=true \
 `ee_link` 的坐标轴必须是 **+Z = 接近方向、+Y = 手指闭合方向**；不是的话在 URDF 里加一个这样的 TCP link。
 检测器 `target_frame` 要等于 MoveIt 的规划坐标系，否则执行器会跳过该抓取并提示。
 
-## 坐标约定
+### 坐标约定
 
 GraspNet 抓取的旋转矩阵列向量是 x = 接近方向、y = 闭合方向。转换到 MoveIt 工具坐标系：
 `R_tool = R_grasp · Ry(90°)`，和原 `grasp_real.py` 里的 `rot_y_0point5pi` 一致。
 `approach_offset`（检测器）沿接近方向微调抓取深度，`tcp_offset`（执行器）把 TCP 位姿换算到 `ee_link`。
 
-## 和原代码相比修掉的问题
+### 和原代码相比修掉的问题
 
 - 原 `grasp_real.py` 调用 `gg.nms()` 但没接收返回值，NMS 实际没生效；服务器里改为 `gg = gg.nms().sort_by_score()`。
 - 原 `UR_Robot.py` 里 ROS 服务客户端、`moveitServer.py` 里服务端注册都被注释掉，`grasp_ros()` 跑不通；这里用 `~/detect_grasps` + `~/pick` 两个服务重新串起来。
 
-## 测试
+### 测试
 
 ```bash
 scripts/run_all_tests.sh                     # 全部（约 15 分钟，需要 gsnet 环境 + GPU）

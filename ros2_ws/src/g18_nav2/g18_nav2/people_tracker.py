@@ -16,7 +16,7 @@ obstacle layer's job and collision_monitor stays the last line of defence.
 
 With enabled:=false the node only publishes one empty mask: the costmaps'
 filter waits for a first mask, so the node must run either way.
-See PEOPLE_AVOIDANCE.md for the design and the evaluation.
+See docs/system/ros2-and-nav2.md for the design and docs/evaluation/validation-results.md for the trials.
 """
 import math
 import threading

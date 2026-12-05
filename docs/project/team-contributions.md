@@ -1,6 +1,6 @@
-# Feature and Contribution List
+# Team contributions
 
-This file records the features implemented by each group member. It can be used as a reference when preparing the final presentation, report, or viva.
+This file records the features implemented by each group member. It can be used as a reference when preparing the final presentation, report, or viva.  While some team members sections may be larger or smaller, remember that not all features are worth an equal amount of implemntation time.  All team members have contributed equally.
 
 ## Peifeng Xu:
 
@@ -14,7 +14,7 @@ This file records the features implemented by each group member. It can be used 
 
 - Built a LiDAR occupancy-grid mapper that combines range scans with encoder poses. It traces each valid beam from the sensor, marks observed free space along the beam and records occupancy evidence at hit cells. Unobserved parts of the warehouse remain unknown in the exported grid.
 - Developed a live version of the mapper for the final warehouse. It uses wheel odometry to predict the next pose, then searches nearby positions and headings to align the new LiDAR scan with the accumulated grid. It integrates scans as the robot moves and exports the occupancy grid, estimated pose and trajectory in the warehouse coordinate frame.
-- Evaluated the live mapper on the observed P03-to-D01 corridor. The estimated position had an RMSE of 0.201 m across 630 integrated scans. Used a four-connected search to check whether the surveyed free space contained a route between the two station approaches, with a 0.825 m planning clearance radius and a cell-corner margin. Saved the [surveyed map and route plot](webots/docs/validation/P03-D01/map.png) and the [validation metrics](webots/docs/validation/P03-D01/validation.json).
+- Evaluated the live mapper on the observed P03-to-D01 corridor. The estimated position had an RMSE of 0.201 m across 630 integrated scans. Used a four-connected search to check whether the surveyed free space contained a route between the two station approaches, with a 0.825 m planning clearance radius and a cell-corner margin. Saved the [surveyed map and route plot](../../webots/docs/validation/P03-D01/map.png) and the [validation metrics](../../webots/docs/validation/P03-D01/validation.json).
 
 ### 3. Frontier detection
 
@@ -22,7 +22,7 @@ This file records the features implemented by each group member. It can be used 
 
 ### 4. Docking and Webots testing
 
-- Validated camera-guided final alignment with paired station markers at pickup point P03 and drop-off point D01. Tested both stations from three initial lateral offsets and recorded the final parking error. Across the six docking attempts, the maximum position error was 2.36 cm. See the [docking trial results](webots/docs/validation/P03-D01/validation.csv).
+- Validated camera-guided final alignment with paired station markers at pickup point P03 and drop-off point D01. Tested both stations from three initial lateral offsets and recorded the final parking error. Across the six docking attempts, the maximum position error was 2.36 cm. See the [docking trial results](../../webots/docs/validation/P03-D01/validation.csv).
 - Ran 20 trials each in the team's `demo_spill`, `compact_evaluation`, `demo_gate` and `demo_traffic` scenarios using the existing observer. Counted completed deliveries and full test passes separately. Across the 80 trials, 71 passed the observer checks and 169 of 184 planned deliveries were completed.
 - Verified the gate-closure detour in all 20 `demo_gate` trials. Reproduced a pallet contact in `compact_evaluation` using the same seed and recorded the event timing. In `demo_traffic`, used the observer logs to document forklift-related contacts, docking alignment timeouts and a spill-recovery timeout.
 
@@ -53,7 +53,7 @@ This file records the features implemented by each group member. It can be used 
 
 - Added a `people_tracker` node: person-sized, foreground LiDAR clusters within 8 m, a constant-velocity Kalman tracker per person, and a 3 s prediction with growing uncertainty. Only people who have walked are marked, so rack legs and pallet corners are ignored.
 - Draws the prediction into both costmaps as a second keep-out mask: where a person will be within 0.5 s is lethal and the cost fades out to 3 s, so the planner routes around a person's walk. Turn it off with `people:=false`.
-- Tuned it against Webots ground truth on recorded scans: false moving-person reports fell from 85 % to 3 % on a route not used for tuning. With the feature on vs off over 3 seeds, the robot reached 7/12 vs 4/12 goals and the worst clearance to a worker was 0.50 m vs 0.27 m; too few runs to claim a safety gain. See [PEOPLE_AVOIDANCE.md](ros2_ws/src/g18_nav2/PEOPLE_AVOIDANCE.md). 21 unit tests.
+- Tuned it against Webots ground truth on recorded scans: false moving-person reports fell from 85 % to 3 % on a route not used for tuning. With the feature on vs off over 3 seeds, the robot reached 7/12 vs 4/12 goals and the worst clearance to a worker was 0.50 m vs 0.27 m; too few runs to claim a safety gain. See [pedestrian avoidance trials](../evaluation/validation-results.md#nav2-pedestrian-prediction-trials). 21 unit tests.
 
 ### 6. Integration and demonstration testing
 
@@ -64,7 +64,7 @@ This file records the features implemented by each group member. It can be used 
 ## Thomas Morris:
 - Built a 48 m by 36 m version of Meridian for shorter integrated demonstrations. It uses the production robot and dispatch controller with three pickup lanes, three receiving docks, pedestrians, two stock forklifts, spills and timed shutters.
 - Designed five dedicated Webots worlds to isolate cargo clearance, dynamic traffic avoidance, cargo-dependent handling, rerouting after gate closure and loaded spill recovery. Staged all five pallet profiles in a fixed order for the clearance, traffic and handling experiments. In the gate experiment, the second pickup closes the shortcut so both deliveries can be compared using the same load, pickup and destination.
-- Built a trial runner and observer to record which opening the robot crossed, which order reached the dock, robot and pallet contacts, and speed, turning and acceleration by order. Wrote the [demonstration guide](webots/DEMONSTRATIONS.md) with the feature-to-world table, launch commands and pass conditions. Retained a separate control layout to test safe stopping when both routes are closed.
+- Built a trial runner and observer to record which opening the robot crossed, which order reached the dock, robot and pallet contacts, and speed, turning and acceleration by order. Wrote the [demonstration guide](../guides/worlds-and-demonstrations.md) with the feature-to-world table, launch commands and pass conditions. Retained a separate control layout to test safe stopping when both routes are closed.
 - Used the warehouse event log to identify a wet-wheel stop that could leave the robot waiting indefinitely. Updated assisted recovery to restore the robot and its carried pallet to a matching dry checkpoint. Added temporary avoidance of blocked approaches, dispatch priority for unmapped destinations after overdue orders, and a live preview of the robot’s onboard map.
 - Checked the generated worlds and clearance openings against the planner. Short Webots runs confirmed that all five staged pallets appeared ready, the robot selected the first order, and the mini warehouse started dispatching and exploring. Full delivery sequences in the dedicated worlds still need end-to-end evaluation.
 - Tested the 18 kg wide pallet on the P01 to D06 route. Moved the cross-dock stand clear of the reserve doorway and added side-facing distance sensors after the contact log identified a pallet corner brushing a chair during a turn. Added camera markers for the return to parking. The completed delivery and return covered 156.45 m with zero recorded robot or pallet contacts.
@@ -171,7 +171,7 @@ This file records the features implemented by each group member. It can be used 
 - Integrated the live map viewer, which displays observed stations and reported spill keep-outs. The survey export also records the starting parking pose. The viewer refreshes the current map and can copy commands for exploring areas, finding stations, dispatching transport and marking doors.
 - Moved the docking camera below the pallet deck and added two sets of markers. The upper pair supports approach and coarse localisation. The lower pair supports final alignment. Kept the separate RGB camera and YOLO detector for people.
 - Reproduced and fixed intermittent pickup alignment, support rails falsely treated as obstructions, and parking that could finish with the wrong heading or oscillate near the bay. Also corrected the clearance demonstration openings, adjusted forklift yielding in the traffic world, and extended the spill demonstration to issue two pallets in succession.
-- Ran the automatic B-mode regression in nine delivery worlds with two independent runs and two completed deliveries per run. The accepted runs recorded 36 deliveries, 36 returns to parking and zero robot or pallet contacts. Separately verified M-to-T in `compact_evaluation` and `demo_spill`, including two consecutive operator-dispatched deliveries in a single `demo_spill` session. See the [operator guide](webots/OPERATOR_GUIDE.md) and [implementation and validation notes](webots/OPERATOR_VALIDATION.md).
+- Ran the automatic B-mode regression in nine delivery worlds with two independent runs and two completed deliveries per run. The accepted runs recorded 36 deliveries, 36 returns to parking and zero robot or pallet contacts. Separately verified M-to-T in `compact_evaluation` and `demo_spill`, including two consecutive operator-dispatched deliveries in a single `demo_spill` session. See the [operator guide](../guides/running-the-robot.md) and [implementation and validation notes](../evaluation/validation-results.md).
 
 ### Reproduce the navigation demonstrations
 

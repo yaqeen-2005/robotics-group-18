@@ -1,8 +1,65 @@
-﻿# Webots Operator Guide
+# Running the pallet robot
+
+Start in the repository root on Windows. Install Webots R2025a and use the Python interpreter selected in Webots to run `python -m pip install -r webots/requirements.txt`. Open `webots/worlds/compact_evaluation.wbt`, press Play, click the 3D view and press **B** for automatic delivery. Use the [world catalogue](worlds-and-demonstrations.md) to choose another scenario.
+
+## Driving the robot
+
+| Key | What it does |
+| --- | --- |
+| W | Forward |
+| S | Backwards |
+| A | Turn left |
+| D | Turn right |
+| Space | Stop |
+| U | Lift up |
+| J | Lift down |
+| R | Show lift position in the console |
+
+Hold the movement or lift keys with the 3D view focused. Release U/J to hold the measured lift height. The controller requires zero drive command and 0.4 simulated seconds of stationary wheel feedback before lifting. Wheel feedback can read zero while the chassis slides.
+
+## Picking up a pallet
+
+1. Lower the lift with J.
+2. Drive underneath the pallet and stop.
+3. Wait half a second, then hold U until the pallet is lifted off its stand.
+4. Reverse out carefully and drive to the delivery stand.
+5. Stop, wait and lower the pallet with J.
+6. Reverse out once the pallet is resting on the stand.
+
+In the final warehouse, follow the order board and matching coloured pickup and delivery locations. A successful delivery shows DELIVERED after you reverse away.
+
+## Extra controls in the integration world
+
+| Key | What it does |
+| --- | --- |
+| 1 / 2 / 3 | Report or unreport spills |
+| 4 / 5 / 6 | Add or remove spills |
+| T | Pause or resume moving people and forklift |
+| N | Turn random spill changes on or off |
+| G / H | Open or close narrow / wide gate |
+| B | Close wide gate for 20 simulation seconds |
+| F | Change pallet load type |
+| O | Request a pallet |
+
+Tap these keys rather than holding them.
+
+## Extra controls in the final warehouse
+
+- 1 / 2 / 3 – focus on pickup lanes and destinations.
+- V – change camera view.
+- I, then H – select an active spill and report or unreport it (before cleanup starts).
+
+## If something isn't working
+
+- Robot not moving? Check that Play is pressed and click inside the simulation.
+- Lift not moving? Stop driving first and wait half a second.
+- Python error? Check Python is installed and selected in Webots preferences.
+- Missing models? Make sure you downloaded the whole repo.
+- Dropped a pallet or messed up the warehouse? Reload the world without saving changes.
 
 ## Windows quick start (tested with Webots R2025a)
 
-Open Command Prompt (CMD) in the repository root, the folder containing `HOW_TO_USE.md`. Install the dependencies once using the Python environment you will use for the viewer and operator console.
+Open Command Prompt (CMD) in the repository root, the folder containing the top-level `README.md`. Install the dependencies once using the Python environment you will use for the viewer and operator console.
 
 ```bat
 python -m pip install -r webots\requirements.txt
@@ -59,18 +116,15 @@ Type these at the `warehouse>` prompt. The map viewer copies complete terminal c
 
 Door hints do not open a gate or mark the obstacle free. The robot keeps its normal safety checks. If it cannot find a route, it stops with the task retained so the operator can retry or cancel.
 
-## Delivery worlds
-
-The warehouse controller and the shared camera setup are used by
-`compact_control`, `compact_evaluation`, `demo_clearance`, `demo_gate`,
-`demo_handling`, `demo_maze`, `demo_spill`, `demo_traffic`, and
-`final_warehouse`. Open the corresponding `.wbt` file in `webots/worlds`.
-`warehouse` is the manual practice world, `integration_test` runs the
-separate integration scenario, and `person_yolo_test` tests the detector.
-
 ## Read the output
 
 - `survey.json` contains the occupancy grid, observed station poses, reported spills, the starting parking pose and the latest estimated robot pose.
 - `motion.csv` tracks the estimated pose, task phase and requested motion.
 - The warehouse `events.jsonl` records the actual pickup and delivery events, traffic and spill recovery. A separate Webots test observer can also record physical contacts.
 - LiDAR and odometry build the survey. Webots Recognition supplies visible station IDs and camera-relative measurements. The robot transforms those measurements into its survey frame. Human detections use YOLO on the simulated RGB camera.
+
+## Inspect a saved run
+
+From the repository root, use `python webots/tools/map_view_editor.py PATH_TO_SURVEY_JSON` to open a saved survey. The viewer can read motion, perception and encounter data beside the survey. Station edits are saved to `offline_stations.json`. For a running mission use the exact session-specific console and viewer commands Webots prints.
+
+If the Python controller fails at startup, check which interpreter Webots uses. Its controller module comes with Webots. Keep the whole repository together so the controller can resolve sibling navigation code, models and textures.
