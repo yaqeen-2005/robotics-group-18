@@ -1,0 +1,82 @@
+diff --git a/src/3rdparty/concurrent_unordered_map.cuh b/src/3rdparty/concurrent_unordered_map.cuh
+index ed8e1b2..e90bb0e 100644
+--- a/src/3rdparty/concurrent_unordered_map.cuh
++++ b/src/3rdparty/concurrent_unordered_map.cuh
+@@ -17,7 +17,12 @@
+ #ifndef CONCURRENT_UNORDERED_MAP_CUH
+ #define CONCURRENT_UNORDERED_MAP_CUH
+ 
+-#include <cudf/detail/nvtx/ranges.hpp>
++#include <thrust/execution_policy.h>
++// NVTX profiling ranges disabled: the bundled nvtx3.hpp conflicts with the
++// NVTX headers of CUDA 12.8 / PyTorch 2.7. CUDF_FUNC_RANGE is annotation only.
++#ifndef CUDF_FUNC_RANGE
++#define CUDF_FUNC_RANGE()
++#endif
+ #include <hash/hash_allocator.cuh>
+ #include <hash/helper_functions.cuh>
+ #include <hash/managed.cuh>
+diff --git a/src/convolution_kernel.cuh b/src/convolution_kernel.cuh
+index aed7227..3b0eab1 100644
+--- a/src/convolution_kernel.cuh
++++ b/src/convolution_kernel.cuh
+@@ -25,6 +25,7 @@
+ #ifndef CONVOLUTION_CUH
+ #define CONVOLUTION_CUH
+ 
++#include <thrust/execution_policy.h>
+ #include <array>
+ #include <vector>
+ 
+diff --git a/src/coordinate_map_gpu.cu b/src/coordinate_map_gpu.cu
+index fb7325d..7e46156 100644
+--- a/src/coordinate_map_gpu.cu
++++ b/src/coordinate_map_gpu.cu
+@@ -24,6 +24,8 @@
+  * Networks", CVPR'19 (https://arxiv.org/abs/1904.08755) if you use any part
+  * of the code.
+  */
++#include <thrust/unique.h>
++#include <thrust/remove.h>
+ #include "coordinate_map_functors.cuh"
+ #include "coordinate_map_gpu.cuh"
+ #include "gpu.cuh"
+diff --git a/src/coordinate_map_gpu.cuh b/src/coordinate_map_gpu.cuh
+index 15228c4..c5ef39b 100644
+--- a/src/coordinate_map_gpu.cuh
++++ b/src/coordinate_map_gpu.cuh
+@@ -136,9 +136,17 @@ public:
+       LOG_DEBUG("Reserve map of",
+                 compute_hash_table_size(size, m_hashtable_occupancy),
+                 "for concurrent_unordered_map of size", size);
+-      m_map = map_type::create(
+-          compute_hash_table_size(size, m_hashtable_occupancy),
+-          m_unused_element, m_unused_key, m_hasher, m_equal, m_map_allocator);
++      // Build the shared_ptr from (raw pointer, deleter) instead of converting
++      // the unique_ptr: with CUDA 12.8 (thrust::pair == cuda::std::pair) the
++      // unique_ptr->shared_ptr constructor of libstdc++ 13 hits an ambiguous
++      // ADL lookup of __to_address. Ownership semantics are unchanged.
++      {
++        auto created = map_type::create(
++            compute_hash_table_size(size, m_hashtable_occupancy),
++            m_unused_element, m_unused_key, m_hasher, m_equal, m_map_allocator);
++        auto deleter = created.get_deleter();
++        m_map = std::shared_ptr<map_type>(created.release(), deleter);
++      }
+       LOG_DEBUG("Done concurrent_unordered_map creation");
+       CUDA_TRY(cudaStreamSynchronize(0));
+       m_capacity = size;
+diff --git a/src/spmm.cu b/src/spmm.cu
+index 8891a56..2c18d64 100644
+--- a/src/spmm.cu
++++ b/src/spmm.cu
+@@ -24,6 +24,9 @@
+  * Networks", CVPR'19 (https://arxiv.org/abs/1904.08755) if you use any part
+  * of the code.
+  */
++#include <thrust/execution_policy.h>
++#include <thrust/reduce.h>
++#include <thrust/sort.h>
+ #include "gpu.cuh"
+ #include "math_functions.cuh"
+ 
