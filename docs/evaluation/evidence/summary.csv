@@ -1,0 +1,6 @@
+run,scenario,mode,pallet,seed,pickup,dock,cutoff_s,empty_gates,loaded_gates,delivered,parked,route_criterion,observer_passed,robot_contacts,pallet_contacts,interventions,mission_s,distance_m,loaded_samples,loaded_peak_speed_m_s,loaded_peak_turn_rad_s,loaded_p95_abs_accel_m_s2
+clearance-fixed,clearance,fixed,standard,18000,P01,D01,600,G03,G03,1,True,met,True,0,0,0,415.744,67.09540181927127,534,0.24998496468966994,0.18010255404080117,0.149982902688339
+clearance-geometry,clearance,geometry,standard,18000,P01,D01,600,G02,G03,1,True,missed,False,0,0,0,337.664,48.543149798430505,522,0.24998496472404244,0.1800099369282397,0.1499836252710403
+clearance-full,clearance,full,standard,18000,P01,D01,600,G02,G03,1,True,missed,False,0,0,0,208.832,48.32252958409053,305,0.44991340520216766,0.3601004938268936,0.2999438470950541
+handling-uniform,handling,uniform,fragile,18000,P01,D01,650,G02,G03,1,True,n/a,True,0,0,0,211.328,48.43173890485045,304,0.44991348102901246,0.36002420663978824,0.2999340303589767
+handling-full,handling,full,fragile,18000,P01,D01,650,G02,G03,1,True,n/a,True,0,0,0,273.472,49.03810211223898,536,0.249985430388616,0.18016503585711005,0.1499861493669626

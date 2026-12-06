@@ -26,6 +26,6 @@ A differential-drive robot learns the layout of a simulated warehouse from wheel
 | Operate the robot or select a scenario | [Manual and autonomous operation](docs/guides/running-the-robot.md) · [Worlds and demonstrations](docs/guides/worlds-and-demonstrations.md) |
 | Understand the native system | [Robot, loads and warehouse](docs/system/robot-and-warehouse.md) · [Perception and mapping](docs/system/perception-and-mapping.md) · [Navigation and dispatch](docs/system/navigation-and-dispatch.md) |
 | Launch ROS navigation or inspect pedestrian prediction | [ROS 2 bridge and Nav2](docs/system/ros2-and-nav2.md) |
-| Reproduce or interpret the results | [Experiment protocol](docs/evaluation/experiment-protocol.md) · [Validation results](docs/evaluation/validation-results.md) |
+| Reproduce or interpret the results | [Report evidence and original runs](docs/evaluation/evidence/README.md) · [Experiment protocol](docs/evaluation/experiment-protocol.md) · [Validation results](docs/evaluation/validation-results.md) |
 | Reproduce a standalone experiment | [A* weight training](docs/experiments/astar-weight-training.md) · [GSNet grasping](docs/experiments/gsnet-grasping.md) |
 | Trace authorship and project evolution | [Team contributions](docs/project/team-contributions.md) · [Original Gazebo proposal and prototype](docs/archive/gazebo-prototype.md) |

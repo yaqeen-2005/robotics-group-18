@@ -1,0 +1,64 @@
+{
+  "loaded_orders": {
+    "ORDER_0001": {
+      "profile": "fragile",
+      "samples": 202,
+      "travel_phase_span_s": 48.24000000000001,
+      "peak_speed_m_s": 0.44991342999869915,
+      "peak_turn_rad_s": 0.36002415340148375,
+      "p95_accel_m_s2": 0.2999196001301114
+    }
+  },
+  "trial": {
+    "passed": true,
+    "reason": "delivered and returned to parking",
+    "delivered": 1,
+    "interventions": {
+      "traffic_relocated": 0,
+      "robot_stuck_reset": 0,
+      "spill_rescued": 0
+    },
+    "unassisted": true,
+    "requested_deliveries": 1,
+    "comparison": "uniform",
+    "spill_trial": false,
+    "recovered": 0,
+    "collisions": {
+      "robot": 0,
+      "pallet": 0
+    },
+    "seconds": 190.144,
+    "seed": 18000,
+    "scenario": "handling",
+    "profile": "fragile",
+    "dock": "D02",
+    "crossings": [
+      {
+        "time": 13.952,
+        "gate": "G02",
+        "southbound": true,
+        "loaded": false
+      },
+      {
+        "time": 99.328,
+        "gate": "G03",
+        "southbound": false,
+        "loaded": true
+      }
+    ],
+    "checks": {
+      "no_contacts": true,
+      "loaded_motion": true,
+      "limits": true
+    }
+  },
+  "travel_m": 46.6134018811239,
+  "loaded_samples": 202,
+  "loaded_peak_accel_m_s2": 0.29999453328718806,
+  "loaded_p95_accel_m_s2": 0.2999196001301114,
+  "loaded_peak_turn_rad_s": 0.36002415340148375,
+  "aligned_samples": 179,
+  "position_rmse_m": 0.05451635744763811,
+  "heading_rmse_rad": 0.01623589909755747,
+  "peak_encoder_accel_m_s2": 1.3555791487597426
+}

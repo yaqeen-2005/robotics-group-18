@@ -1,0 +1,42 @@
+{
+  "passed": true,
+  "reason": "delivered and returned to parking",
+  "delivered": 1,
+  "interventions": {
+    "traffic_relocated": 0,
+    "robot_stuck_reset": 0,
+    "spill_rescued": 0
+  },
+  "unassisted": true,
+  "requested_deliveries": 1,
+  "comparison": "fixed",
+  "spill_trial": false,
+  "recovered": 0,
+  "collisions": {
+    "robot": 0,
+    "pallet": 0
+  },
+  "seconds": 415.744,
+  "seed": 18000,
+  "scenario": "clearance",
+  "profile": "standard",
+  "dock": "D01",
+  "crossings": [
+    {
+      "time": 62.72,
+      "gate": "G03",
+      "southbound": true,
+      "loaded": false
+    },
+    {
+      "time": 243.648,
+      "gate": "G03",
+      "southbound": false,
+      "loaded": true
+    }
+  ],
+  "checks": {
+    "no_contacts": true,
+    "loaded_crossing": true
+  }
+}
