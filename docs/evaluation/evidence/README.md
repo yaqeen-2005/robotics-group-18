@@ -1,4 +1,6 @@
-# Evidence for the compact warehouse comparisons
+# Evidence for the warehouse comparisons
+
+For the six closed-loop pedestrian trials discussed on page 4, see the [matched traffic experiment](traffic/README.md). It includes both planner settings, all three seeds, the cutoff outcomes and the facility and planner logs.
 
 Page 3 of the [technical report](../../Group_18_Technical_Report.pdf) compares three clearance policies in Table II and two fragile-load policies in the following discussion. The five links below open the original Webots observer outputs. The [metrics CSV](summary.csv) gives one row per run at evaluator precision. The five-order handling maze in Table III is a separate experiment.
 

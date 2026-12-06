@@ -1,0 +1,7 @@
+seed,learning,receipts,passed,end_reason,elapsed_s,planner_wait_s,local_wait_s,camera_wait_s,loaded_crossings,robot_contacts,pallet_contacts,interventions,cheaper_delay_plans
+18000,0,1,False,Park at bay / ORDER_0001,1000.0,63.232,4.864,3.392,ORDER_0001/BYPASS,0,0,0,
+18000,1,2,True,delivered and returned to parking,895.488,12.544,3.392,0.448,ORDER_0001/BYPASS|ORDER_0002/BYPASS,0,0,0,0
+18001,0,0,False,Travel to delivery / ORDER_0001 / Exploring frontier,1000.0,80.64,11.328,11.136,,0,0,0,
+18001,1,1,False,Travel to delivery / ORDER_0002 / Following route,1000.0,15.04,2.24,0.768,ORDER_0001/BYPASS|ORDER_0002/BYPASS,0,0,0,0
+18002,0,1,False,Travel to delivery / ORDER_0002 / Following route,1000.0,46.72,23.68,10.688,ORDER_0001/BYPASS,1,0,0,
+18002,1,1,False,Dock at delivery / ORDER_0002,1000.0,29.696,2.624,1.152,ORDER_0001/BYPASS|ORDER_0002/BYPASS,0,0,0,0
